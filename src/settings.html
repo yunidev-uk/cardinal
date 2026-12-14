@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Lamplight</title>
+  <link rel="icon" sizes="16x16" href="icon16.png">
+  <link rel="icon" sizes="32x32" href="icon32.png">
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Settings</h1>
+      <div class="actions">
+        <span id="status" role="status"></span>
+        <button id="save" class="primary" disabled>Save changes</button>
+      </div>
+    </div>
+    <p id="restricted" hidden>Chrome doesn’t allow Lamplight on that page. Open a regular article tab and click the Lamplight icon there.</p>
+    <div class="columns">
+      <section>
+        <h2>Voice provider</h2>
+        <div class="card providers">
+          <div class="provider" id="eleven">
+            <div class="provider-top">
+              <label><input type="radio" name="provider" value="eleven" checked>
+                <span class="provider-logo"><i data-icon="eleven"></i></span>ElevenLabs</label>
+              <button class="fold" aria-expanded="true" aria-controls="eleven-fields" aria-label="ElevenLabs settings"><i data-icon="down"></i></button>
+            </div>
+            <div class="fields" id="eleven-fields">
+              <div class="field">
+                <div class="line"><label for="key">API key</label>
+                  <a href="https://elevenlabs.io/app/developers/api-keys" target="_blank" rel="noopener noreferrer">Get API key<i data-icon="arrow"></i></a>
+                </div>
+                <div class="control">
+                  <input id="key" type="password" placeholder="Enter your ElevenLabs API key" aria-describedby="key-warning" autocomplete="off" spellcheck="false">
+                  <button id="eye" aria-label="Show API key" title="Show API key"><i data-icon="eye"></i></button>
+                </div>
+                <p id="key-warning" class="key-warning" role="alert" hidden>Enter an API key to use ElevenLabs.</p>
+              </div>
+              <div class="field">
+                <div class="line"><label for="voice">Voice</label>
+                  <button class="text-button" id="load" title="Load voices from ElevenLabs"><i data-icon="refresh"></i>Load voices</button>
+                </div>
+                <div class="control"><select id="voice"></select><i data-icon="down"></i></div>
+                <input id="custom" class="voice-id" type="text" aria-label="ElevenLabs voice ID" placeholder="Enter an ElevenLabs voice ID" hidden autocomplete="off" spellcheck="false" autocapitalize="off">
+              </div>
+              <div class="field">
+                <label for="model">Model</label>
+                <div class="control"><select id="model"></select><i data-icon="down"></i></div>
+              </div>
+              <div class="tuning">
+                <div>
+                  <div class="line"><label for="stability" title="Higher values make delivery more consistent.">Stability</label><output for="stability"></output></div>
+                  <input type="range" id="stability" min="0" max="100">
+                </div>
+                <div>
+                  <div class="line"><label for="similarity" title="Higher values stay closer to the original voice.">Similarity</label><output for="similarity"></output></div>
+                  <input type="range" id="similarity" min="0" max="100">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="provider" id="mistral">
+            <div class="provider-top">
+              <label><input type="radio" name="provider" value="mistral">
+                <span class="provider-logo"><i data-icon="mistral"></i></span>Mistral</label>
+              <button class="fold" aria-expanded="false" aria-controls="mistral-fields" aria-label="Mistral settings"><i data-icon="down"></i></button>
+            </div>
+            <div class="fields" id="mistral-fields" hidden>
+              <div class="field">
+                <div class="line"><label for="mistral-key">API key</label>
+                  <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">Get API key<i data-icon="arrow"></i></a>
+                </div>
+                <div class="control">
+                  <input id="mistral-key" type="password" placeholder="Enter your Mistral API key" aria-describedby="mistral-key-warning" autocomplete="off" spellcheck="false">
+                  <button id="mistral-eye" aria-label="Show Mistral API key" title="Show Mistral API key"><i data-icon="eye"></i></button>
+                </div>
+                <p id="mistral-key-warning" class="key-warning" role="alert" hidden>Enter an API key to use Mistral.</p>
+              </div>
+              <div class="field">
+                <div class="line"><label for="mistral-voice">Voice</label>
+                  <button class="text-button" id="mistral-load" title="Load voices from Mistral"><i data-icon="refresh"></i>Load voices</button>
+                </div>
+                <div class="control"><select id="mistral-voice"></select><i data-icon="down"></i></div>
+                <input id="mistral-custom" class="voice-id" type="text" aria-label="Mistral voice ID" placeholder="Enter a Mistral voice ID" hidden autocomplete="off" spellcheck="false" autocapitalize="off">
+              </div>
+              <div class="field">
+                <div class="line"><label for="expressiveness">Expressiveness</label><output for="expressiveness"></output></div>
+                <input type="range" id="expressiveness" min="1" max="5" step="0.1">
+              </div>
+              <p class="note">Voxtral TTS 3 provides audio only. Lamplight estimates word timing from the recording.</p>
+            </div>
+          </div>
+          <div class="provider" id="device">
+            <div class="provider-top">
+              <label><input type="radio" name="provider" value="device">
+                <span class="provider-logo"><i data-icon="monitor"></i></span>Device voices</label>
+              <button class="fold" aria-expanded="false" aria-controls="device-fields" aria-label="Device voice settings"><i data-icon="down"></i></button>
+            </div>
+            <div id="device-fields" class="fields" hidden>
+              <div class="field">
+                <label for="local">Voice</label>
+                <div class="control"><select id="local"></select><i data-icon="down"></i></div>
+              </div>
+              <p class="note">Uses voices installed on this device. Word timing depends on the voice.</p>
+            </div>
+          </div>
+        </div>
+        <p class="privacy note"><i data-icon="lock"></i>API keys are stored locally in this browser.</p>
+      </section>
+      <div class="right">
+        <section>
+          <div class="line section-title">
+            <h2>Player preview</h2>
+            <button type="button" class="plain reset" title="Reset preview" aria-label="Reset preview"><i data-icon="undo"></i></button>
+          </div>
+          <div class="stage">
+            <p id="sample" contenteditable="plaintext-only" role="textbox" aria-label="Preview text" aria-multiline="true" spellcheck="false" dir="auto">Morning muffin output met scheduled quality benchmarks across every batch. Uniform crumb density and moisture levels remained within target tolerances.</p>
+            <button class="plain" id="reopen" hidden><i data-icon="play"></i>Show player</button>
+          </div>
+        </section>
+        <section class="reading">
+          <h2>Reading</h2>
+          <div class="card">
+            <div class="setting">
+              <div class="line"><label for="highlight"><i data-icon="highlight"></i>Highlight current word</label><input id="highlight" type="checkbox" role="switch"></div>
+              <div id="colors" role="group" aria-label="Highlight color"></div>
+            </div>
+            <div class="setting line"><label for="follow"><i data-icon="scroll"></i>Auto-scroll while reading</label><input id="follow" type="checkbox" role="switch"></div>
+            <div class="setting line focus-setting">
+              <label for="auto-pause"><i data-icon="autoPause"></i>Auto-pause</label>
+              <div class="control"><select id="auto-pause">
+                <option value="off">Off</option>
+                <option value="hidden">When tab is hidden</option>
+                <option value="blur">When page loses focus</option>
+              </select><i data-icon="down"></i></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,16 @@
+node_modules/
+extension/
+*.zip
+test-results/
+playwright-report/
+.local/
+setup.local.json
+.env
+.env.*
+*.local.json
+*.pem
+*.key
+*.log
+.npmrc
+.DS_Store
+Thumbs.db

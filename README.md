@@ -1,0 +1,58 @@
+# <img src="src/logo.svg" alt="" width="36" height="36" align="center"> Lamplight
+
+Lamplight reads articles aloud in Chrome and highlights the current word on the page. Choose ElevenLabs, Mistral or a voice installed on your device.
+
+## Install
+
+Build from source with Node.js 22.17 or newer.
+
+```sh
+npm ci
+npm run build
+```
+
+1. Open `chrome://extensions` in Chrome 120 or later and enable **Developer mode**.
+2. Click **Load unpacked** and select the folder containing the built extension's manifest. For a standard build, select `extension`. For a ZIP, extract it first.
+3. Choose a provider on the settings page and click **Save changes**. Pin Lamplight in Chrome's Extensions menu.
+4. Open an article. Click Lamplight, then Play. To hear one passage immediately, select it and right-click **Narrate selection**. Chrome shows the command only when there is a selection. The toolbar also works on a selection if you want to cue it first.
+
+Keep the installed folder in place. Enter API keys only in the extension settings. Device voices work without a key.
+
+## Controls
+
+- Drag the top grip to snap to the nearest corner with a 24 px inset. Hold Ctrl or Command through release for free placement. Focus the grip and use arrow keys to reposition it with the keyboard.
+- Drag the top slider to seek. Unplayed sections contribute estimated times until their audio loads. Speed, volume and placement are remembered. Click the speaker to mute and the gear to open settings.
+- Click a word while playing to jump to it. When paused or before pressing Play, clicking a word cues it without requesting speech. Normal link clicks and text selections are left alone.
+- Auto-pause is off by default. Choose **When tab is hidden** for a tab switch or minimized window, or **When page loses focus** to include switching apps or focusing the address bar. Press Play to resume.
+- Highlight color, word highlighting and automatic scrolling can be changed independently. Click the preview passage to type or paste plain text, then press Play. Editing stops playback. Reset preview restores the muffin passage and player position. Custom text stays in that settings tab until reset or reload.
+- Close with ×, Escape while focused on the player, or another click on the toolbar icon. Closing discards cached audio.
+
+## Voices and costs
+
+**ElevenLabs** defaults to Eleven v4 Turbo, using the [dialogue WebSocket](https://elevenlabs.io/docs/api-reference/text-to-dialogue/ttd-websocket) with character alignment enabled for highlighting. Eleven v4 and Eleven v3 use the [dialogue streaming API](https://elevenlabs.io/docs/api-reference/text-to-dialogue/stream-with-timestamps) with one voice. Multilingual v2 and Flash v2.5 use [streaming speech with timestamps](https://elevenlabs.io/docs/api-reference/text-to-speech/stream-with-timestamps). Stability and similarity sliders apply to the speech endpoint. Choose a model and voice available to your account. Loading [account voices](https://elevenlabs.io/docs/api-reference/voices/search) also needs voice read access.
+
+**Mistral** uses [Voxtral TTS 3 audio streaming](https://docs.mistral.ai/studio/audio/text-to-speech/stream-speech). Choose a Professional or Classic preset, enter a custom ID, or click **Load voices** to see [saved workspace voices](https://docs.mistral.ai/studio/audio/text-to-speech/voices). Saved professional voices appear under **Workspace · Professional**. Create and manage your voices in Mistral. Only the selected workspace voice is remembered when you save.
+
+Voxtral supplies no word timestamps. Lamplight starts with an estimated pace of 2.65 words per second and allocates more time to longer words. When a passage finishes downloading, Lamplight measures audio energy in 15 ms frames and distributes the words across the louder frames to account for pauses. Highlighting and jumps to a word remain approximate.
+
+**Device voices** use locally installed voices exposed by Chrome. Boundary events drive highlighting when available. Other voices use approximate timing. Speed or volume changes can restart speech at the current word. If the browser exposes no local voices, install a system voice or select a cloud provider.
+
+Cloud playback and previews use provider credits. Saving a cloud provider requires a nonblank key. To remove an active key, clear the field, select another configured provider or Device voices, then save. A rejected request shows an error in the player. Lamplight never switches providers automatically.
+
+The reader sends passages to the selected provider only when you start playback and prepares up to one passage ahead. It plays incoming MP3 chunks on supported pages. A seek into a new passage waits for the full recording to determine the target time. When streaming playback is unavailable, the player buffers the same audio without another paid request. Pausing or closing cannot undo a request already sent. Audio stays in memory during the session. A voice change resets the session.
+
+## Privacy and limitations
+
+- The extension requests active-tab access, script injection, a native selection context menu, local storage and the two speech API origins. It does not run on all sites automatically. No analytics, backend or remote code are used.
+- Narrate selection replaces the current playback in that tab and starts the chosen voice. If a form field or embedded frame has no corresponding top-level range, Lamplight can still speak the selection text supplied by Chrome but cannot highlight it in place.
+- Keys are kept in extension-local storage restricted to trusted extension contexts. They are masked in the UI. Local storage is not a password vault. Use restricted keys, keep your browser profile private and revoke exposed keys.
+- The extension reads the current top-level web document. Internal browser pages, the Chrome Web Store, built-in PDF viewers, cross-origin frames, canvas text and closed shadow trees are outside its scope. It cannot unlock subscriber content. When extraction misses content or includes clutter, select the desired passage and reopen the player.
+- Some sites block audio element URLs. Lamplight then decodes audio in memory with Web Audio. Speed adjustments on that fallback may change pitch.
+
+## Development
+
+Use Node.js 22.17 or newer. Run `npm ci`, `npx playwright install chromium`, then `npm test`. Build separately with `npm run build`. The output is an unpacked `extension` directory and a key-free `lamplight.zip`. Reload the unpacked extension in Chrome after rebuilding and refresh open article tabs.
+
+The reader prefers semantic article markup and uses Mozilla Readability on a detached copy for less structured sites. Word highlighting uses DOM ranges and the CSS Custom Highlight API. Licenses for Mozilla Readability and the bundled Noto Sans font are included in each build.
+
+See [the test report](TESTING.md) for site coverage and verification details.

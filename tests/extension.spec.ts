@@ -1,0 +1,665 @@
+import { test, expect, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
+import { cp, writeFile, readFile, mkdir } from 'node:fs/promises'
+import path from 'node:path'
+
+let context: BrowserContext, worker: Worker, settings: Page, app: string
+const failures: string[] = []
+test.beforeAll(async ({}, info) => {
+  const dir = info.outputPath('extension')
+  await mkdir(dir, {recursive:true})
+  await cp(path.resolve('extension'), dir, { recursive:true })
+  const manifest = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'))
+  // Simulate the toolbar click's activeTab grant for an offline, intercepted fixture only.
+  manifest.host_permissions.push('https://article.test/*')
+  await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(manifest))
+  // Headless Chromium has no native context-menu UI. Capture the very same
+  // listener registered with Chrome so we can replay its native event payload.
+  const workerPath = path.join(dir,'background.js')
+  const background = await readFile(workerPath,'utf8')
+  await writeFile(workerPath,background.replace('chrome.contextMenus.onClicked.addListener(',
+    'chrome.contextMenus.onClicked.addListener(globalThis.testMenuAction = '))
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless:true, viewport:{ width:1366, height:880 },
+    args:['--disable-extensions-except=' + dir, '--load-extension=' + dir]
+  })
+  context.on('weberror', err => failures.push(err.error().message))
+  worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')
+  app = worker.url().replace(/background.js$/, '')
+  settings = await context.newPage()
+  await settings.goto(app + 'settings.html')
+  await settings.waitForSelector('#voice option', { state:'attached' })
+})
+test.afterAll(async () => {
+  await context?.close()
+  expect(failures).toEqual([])
+})
+
+test('Lamplight has a correctly sized icon for every manifest entry', async () => {
+  const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
+  expect(manifest.name).toBe('Lamplight')
+  expect(manifest.action?.default_title).toBe('Show or hide Lamplight')
+  await expect(settings).toHaveTitle('Settings · Lamplight')
+  const icons = { ...manifest.icons, ...manifest.action?.default_icon } as Record<string, string>
+  expect(Object.keys(icons)).toEqual(['16','20','24','32','48','128'])
+  for (const [size, file] of Object.entries(icons)) {
+    const dimensions = await settings.evaluate(async file => {
+      const img = new Image()
+      img.src = file
+      await img.decode()
+      return [img.naturalWidth, img.naturalHeight]
+    },file)
+    expect(dimensions).toEqual([Number(size),Number(size)])
+  }
+})
+
+test('settings preview, masking, accordion and saved values', async ({}, info) => {
+  await settings.waitForTimeout(300)
+  await settings.screenshot({path:info.outputPath('settings.png'),fullPage:true})
+  await settings.setViewportSize({width:390,height:840})
+  await settings.screenshot({path:info.outputPath('narrow.png'),fullPage:true})
+  expect(await settings.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await settings.setViewportSize({width:1366,height:880})
+  const key = settings.locator('#key')
+  await expect(settings.locator('header,dialog,#guide,.tip,#preview-note')).toHaveCount(0)
+  expect(await settings.evaluate(()=>document.fonts.check('16px "Noto Sans"'))).toBe(true)
+  expect(await settings.evaluate(()=>getComputedStyle(document.body).fontFamily)).toContain('Noto Sans')
+  await expect(settings.locator('#model option')).toHaveCount(5)
+  await expect(settings.locator('#model option[value="eleven_v4"]')).toHaveCount(1)
+  await expect(settings.locator('#model option[value="eleven_v4_turbo"]')).toHaveCount(1)
+  await expect(settings.locator('#model')).toHaveValue('eleven_v4_turbo')
+  await expect(settings.locator('.tuning')).toBeHidden()
+  const save = settings.locator('#save')
+  await expect(save).toBeDisabled()
+  await expect(key).toHaveAttribute('aria-invalid','true')
+  await expect(settings.locator('#key-warning')).toBeVisible()
+  await expect(key).toHaveCSS('border-color','rgb(205, 67, 83)')
+  await expect(settings.locator('#auto-pause')).toHaveValue('off')
+  await settings.locator('#auto-pause').selectOption('hidden')
+  await expect(key).toHaveAttribute('type','password')
+  await settings.locator('#mistral input[type=radio]').check()
+  await expect(settings.locator('#mistral-key')).toHaveAttribute('aria-invalid','true')
+  await expect(settings.locator('#mistral-key-warning')).toBeVisible()
+  await expect(save).toBeDisabled()
+  await settings.locator('#mistral-key').fill('   ')
+  await expect(save).toBeDisabled()
+  await settings.locator('#mistral-key').fill('mock-mistral')
+  await expect(save).toBeEnabled()
+  await expect(settings.locator('#mistral-key-warning')).toBeHidden()
+  await settings.locator('#mistral-eye').click()
+  await expect(settings.locator('#mistral-key')).toHaveAttribute('type','text')
+  await settings.locator('#eleven input[type=radio]').check()
+  await expect(settings.locator('#mistral-key')).toHaveAttribute('type','password')
+  await expect(save).toBeDisabled()
+  await key.fill('   ')
+  await expect(save).toBeDisabled()
+  await key.fill('test-key')
+  await expect(save).toBeEnabled()
+  await expect(settings.locator('#key-warning')).toBeHidden()
+  await settings.locator('#eye').click()
+  await expect(key).toHaveAttribute('type','text')
+  await settings.locator('#eye').click()
+  await settings.locator('#device input[type=radio]').check()
+  await expect(settings.locator('#device-fields')).toBeVisible()
+  await expect(settings.locator('#eleven-fields')).toBeHidden()
+  await settings.locator('#eleven input[type=radio]').check()
+  await settings.getByRole('button',{name:'Sky'}).click()
+  await settings.locator('#model').selectOption('eleven_flash_v2_5')
+  await settings.locator('#save').click()
+  await expect(settings.locator('#status')).toHaveText('Changes saved')
+  await settings.reload()
+  await expect(key).toHaveValue('test-key')
+  await expect(key).toHaveAttribute('type','password')
+  await expect(settings.locator('#model')).toHaveValue('eleven_flash_v2_5')
+  await expect(settings.locator('#auto-pause')).toHaveValue('hidden')
+  await expect(settings.locator('[title=Sky]')).toHaveAttribute('aria-pressed','true')
+  await key.fill('')
+  await expect(save).toBeDisabled()
+  await expect(settings.locator('#key-warning')).toBeVisible()
+  expect(await worker.evaluate(async ()=>(await chrome.storage.local.get('key')).key)).toBe('test-key')
+  await settings.locator('#mistral input[type=radio]').check()
+  await save.click()
+  await expect(settings.locator('#status')).toHaveText('Changes saved')
+  await settings.locator('#mistral-key').fill('')
+  await expect(save).toBeDisabled()
+  await expect(settings.locator('#mistral-key-warning')).toBeVisible()
+  expect(await worker.evaluate(async ()=>(await chrome.storage.local.get('mistralKey')).mistralKey)).toBe('mock-mistral')
+  await settings.locator('#mistral-key').fill('mock-mistral')
+  await save.click()
+  await expect(settings.locator('#status')).toHaveText('Changes saved')
+})
+
+function tone() {
+  // Generate a 3 s, low-volume 220 Hz PCM fixture in memory. Chromium sniffs
+  // the encoded format, so the real media clock runs without network access.
+  const length = 24000
+  const buffer = Buffer.alloc(44 + length*2)
+  buffer.write('RIFF')
+  buffer.writeUInt32LE(buffer.length-8,4)
+  buffer.write('WAVEfmt ',8)
+  buffer.writeUInt32LE(16,16)
+  buffer.writeUInt16LE(1,20)
+  buffer.writeUInt16LE(1,22)
+  buffer.writeUInt32LE(8000,24)
+  buffer.writeUInt32LE(16000,28)
+  buffer.writeUInt16LE(2,32)
+  buffer.writeUInt16LE(16,34)
+  buffer.write('data',36)
+  buffer.writeUInt32LE(length*2,40)
+  for(let i=0;i<length;i++) buffer.writeInt16LE(Math.round(180*Math.sin(2*Math.PI*220*i/8000)),44+i*2)
+  return buffer.toString('base64')
+}
+
+test('a provider error stops the preview without using local speech', async () => {
+  const preview=await context.newPage()
+  await preview.addInitScript(()=>{
+    const state=globalThis as any
+    state.localCalls=0
+    window.speechSynthesis.speak=()=>{state.localCalls++}
+  })
+  await preview.route('https://api.elevenlabs.io/**',route=>route.fulfill({
+    status:401,json:{detail:{status:'invalid_api_key'}}
+  }))
+  await preview.route('https://api.mistral.ai/**',route=>route.fulfill({status:403,json:{}}))
+  await preview.goto(app+'settings.html')
+  await preview.locator('#eleven input[type=radio]').check()
+  await preview.locator('#key').fill('bad-key')
+  await preview.locator('#model').selectOption('eleven_v4')
+  await preview.waitForTimeout(300)
+  await click(preview,'Play')
+  await expect.poll(()=>locate(preview,'Check your ElevenLabs key and its permissions.').then(()=>true,()=>false)).toBe(true)
+  await preview.locator('#mistral input[type=radio]').check()
+  await preview.locator('#mistral-key').fill('bad-key')
+  await click(preview,'Play')
+  await expect.poll(()=>locate(preview,'Check your Mistral API key and speech access.').then(()=>true,()=>false)).toBe(true)
+  expect(await preview.evaluate(()=>(globalThis as any).localCalls)).toBe(0)
+  await preview.close()
+})
+
+async function inject(page:Page) {
+  await worker.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({url})
+    await chrome.scripting.executeScript({target:{tabId:tab.id!},files:['content.js']})
+  }, page.url())
+}
+
+// Read the closed shadow tree through Chromium's accessibility protocol, then
+// use real mouse events so trusted-click checks and pointer capture stay active.
+async function locate(page: Page, name: string) {
+  const client = await context.newCDPSession(page)
+  try {
+    const {nodes} = await client.send('Accessibility.getFullAXTree')
+    const match = nodes.find(n => n.name?.value === name)
+    if (!match) throw new Error('Missing ' + name + ': ' + nodes.map(n=>n.name?.value).filter(Boolean).join(' ').slice(-650))
+    const {model} = await client.send('DOM.getBoxModel', {backendNodeId:match.backendDOMNodeId})
+    return {x:(model.border[0]+model.border[4])/2, y:(model.border[1]+model.border[5])/2}
+  } finally { await client.detach() }
+}
+
+async function click(page: Page, name: string) {
+  const point = await locate(page,name)
+  await page.mouse.click(point.x,point.y)
+}
+const grip = 'Move player with arrow keys. Hold Control for free placement.'
+
+const muffin = 'Morning muffin output met scheduled quality benchmarks across every batch. Uniform crumb density and moisture levels remained within target tolerances.'
+
+test('editable preview plays only on request, tracks the new words and resets', async ({}, info) => {
+  const page = await context.newPage()
+  const requests: string[] = []
+  await page.route('https://api.mistral.ai/**', route => {
+    requests.push(route.request().postDataJSON().input)
+    return route.fulfill({ json:{ audio_data:tone() } })
+  })
+  await page.goto(app + 'settings.html')
+  await page.locator('#mistral input[type=radio]').check()
+  await page.locator('#mistral-key').fill('mock-key')
+  const sample = page.getByRole('textbox',{name:'Preview text'})
+  const marked = () => page.evaluate(() => Array.from(CSS.highlights.get('lamplight-preview') ?? [])[0]?.toString())
+  await expect(sample).toHaveText(muffin)
+  await expect.poll(marked).toBe('muffin')
+  for (const width of [390,795,1366]) {
+    await page.setViewportSize({width,height:880})
+    await expect.poll(() => sample.evaluate(el => el.scrollHeight <= el.clientHeight + 1 &&
+      el.getBoundingClientRect().bottom < document.querySelector('.stage > div')!.getBoundingClientRect().top)).toBe(true)
+  }
+  await sample.click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Backspace')
+  await expect(sample).toHaveAttribute('data-empty','')
+  await click(page,'Play')
+  expect(requests).toEqual([])
+  await sample.click()
+  await page.keyboard.type('Gold and green.')
+  await expect(sample).toHaveText('Gold and green.')
+  expect(await marked()).toBeUndefined()
+  await page.locator('.stage').screenshot({path:info.outputPath('editing.png')})
+  expect(requests).toEqual([])
+  await click(page,'Play')
+  await expect.poll(marked).toBe('and')
+  expect(requests).toEqual(['Gold and green.'])
+  await sample.fill('Fresh words.')
+  await expect.poll(() => locate(page,'Play').then(()=>true,()=>false)).toBe(true)
+  await click(page,'Play')
+  await expect.poll(() => requests).toEqual(['Gold and green.', 'Fresh words.'])
+  await click(page,'Close player')
+  await sample.fill('Closed player edits stay here.')
+  await page.getByRole('button',{name:'Reset preview'}).click()
+  await expect(sample).toHaveText(muffin)
+  await expect.poll(marked).toBe('muffin')
+  await click(page,'Play')
+  await expect.poll(() => requests.at(-1)).toBe(muffin)
+  await page.close()
+})
+
+test('custom voice IDs align with both voice pickers on desktop and narrow screens', async ({}, info) => {
+  const page = await context.newPage()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.goto(app + 'settings.html')
+  for (const [provider,prefix] of [['eleven',''], ['mistral','mistral-']]) {
+    await page.locator('#' + provider + ' input[type=radio]').check()
+    await page.locator('#' + prefix + 'key').fill('mock-key')
+    const picker = page.locator('#' + prefix + 'voice')
+    const id = page.locator('#' + prefix + 'custom')
+    await picker.selectOption('')
+    await expect(id).toBeFocused()
+    await expect(id).toHaveCSS('border-radius','9px')
+    await expect(id).toHaveCSS('border-color','rgb(145, 135, 239)')
+    for (const width of [1366,390]) {
+      await page.setViewportSize({width,height:880})
+      const [field,select] = await id.evaluate(el => [el,el.closest('.field')!.querySelector('select')!]
+        .map(node => node.getBoundingClientRect().toJSON()))
+      expect(field.width).toBe(select.width)
+      expect(field.height).toBe(select.height)
+      expect(field.x).toBe(select.x)
+      expect(field.y - select.y - select.height).toBeCloseTo(10)
+      await page.locator('#' + provider).screenshot({path:info.outputPath(provider + '-' + width + '.png')})
+    }
+    await id.fill('user-voice-123')
+    await page.locator('#save').click()
+    await expect(page.locator('#status')).toHaveText('Changes saved')
+    await page.reload()
+    await expect(id).toBeVisible()
+    await expect(id).toHaveValue('user-voice-123')
+    await picker.selectOption({ index:0 })
+    await expect(id).toBeHidden()
+  }
+  await page.close()
+})
+
+test('Mistral professional presets and paginated workspace voices use streaming Voxtral 3', async () => {
+  const page = await context.newPage()
+  const tokens: (string|null)[] = []
+  const calls: object[] = []
+  await page.route('https://api.mistral.ai/v2/audio/voices**', route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('type')).toBe('custom')
+    expect(route.request().headers().authorization).toBe('Bearer mock-workspace')
+    const token = params.get('page_token')
+    tokens.push(token)
+    return route.fulfill({ json:token
+      ? {data:[{id:'workspace-pro',kind:'pvc',name:'Narrator'}],next_page_token:null}
+      : {data:[{id:'workspace-instant',kind:'ivc',name:'Agent'}],next_page_token:'next+page'} })
+  })
+  await page.route('https://api.mistral.ai/v1/audio/speech', route => {
+    calls.push(route.request().postDataJSON())
+    return route.fulfill({json:{audio_data:tone()}})
+  })
+  await page.goto(app + 'settings.html')
+  await page.locator('#mistral input[type=radio]').check()
+  await page.locator('#mistral-key').fill('mock-workspace')
+  const voice = page.locator('#mistral-voice')
+  await expect(voice.locator('optgroup[label="Professional"] option')).toHaveCount(36)
+  await voice.selectOption('voice_3150')
+  await click(page,'Play')
+  await expect.poll(() => calls[0]).toMatchObject({ model:'voxtral-mini-tts-3-0', stream:true, voice_id:'voice_3150' })
+  await page.locator('#mistral-load').click()
+  await expect(voice.locator('optgroup[label="Workspace · Professional"] option')).toHaveText('Narrator')
+  expect(tokens).toEqual([null,'next+page'])
+  await expect(voice).toHaveValue('voice_3150')
+  await voice.selectOption('workspace-pro')
+  await expect(page.locator('#mistral-custom')).toBeHidden()
+  await page.locator('#save').click()
+  await expect(page.locator('#status')).toHaveText('Changes saved')
+  await page.reload()
+  await expect(voice).toHaveValue('workspace-pro')
+  await expect(voice.locator('option:checked')).toHaveText('Narrator')
+  await click(page,'Play')
+  await expect.poll(() => calls[1]).toMatchObject({model:'voxtral-mini-tts-3-0',stream:true,voice_id:'workspace-pro'})
+  await page.close()
+})
+
+for (const model of ['eleven_v4', 'eleven_v4_turbo', 'eleven_v3', 'eleven_multilingual_v2', 'eleven_flash_v2_5', 'voxtral-mini-tts-3-0']) {
+  test('starts before the final packet for ' + model, async () => {
+    const mp3 = (await readFile('tests/stream.mp3')).toString('base64')
+    const mistral = model.startsWith('voxtral')
+    await worker.evaluate(async ({model, mp3, mistral})=>{
+      const state = globalThis as any
+      state.streamRequest = undefined
+      await chrome.storage.local.set({
+        key:'fake-eleven',mistralKey:'fake-mistral',prefs:{provider:mistral?'mistral':'eleven',
+        model,voice:'testVoice',mistralVoice:'gb_jane_neutral',revision:model,follow:false}
+      })
+      const packet = (text:string) => {
+        const characters = Array.from(text)
+        const starts = characters.map((_,i)=>2*i/characters.length)
+        return {audio_base64:mp3,alignment:{characters,character_start_times_seconds:starts,
+          character_end_times_seconds:starts.map(t=>t+2/characters.length)}}
+      }
+      if(model==='eleven_v4_turbo'){
+        state.WebSocket = class {
+          onopen?:()=>void
+          onmessage?:(e:{data:string})=>void
+          constructor(url:string) {
+            state.streamRequest={url,messages:[]}
+            setTimeout(()=>this.onopen?.(),0)
+          }
+          send(message:string){
+            const body=JSON.parse(message)
+            state.streamRequest.messages.push(body)
+            if (!body.inputs) return
+            const input=body.inputs[0].text
+            const half=Math.floor(input.length/2)
+            const emit=(data:object)=>this.onmessage?.({data:JSON.stringify(data)})
+            emit({audio:mp3,alignment:packet(input.slice(0,half)).alignment})
+            state.releaseStream=()=>{
+              emit({audio:mp3,alignment:packet(input.slice(half)).alignment})
+              emit({is_final:true})
+            }
+          }
+          close(){}
+        }
+        return
+      }
+      state.fetch=async (url:string, init:RequestInit)=>{
+        const body=JSON.parse(init.body as string)
+        state.streamRequest={url,body}
+        const text=body.text??body.inputs?.[0]?.text??body.input
+        const split = Math.floor(text.length/2)
+        const data = (part:string)=>mistral ?
+          'event: speech.audio.delta\r\ndata: '+JSON.stringify({audio_data:mp3})+'\r\n\r\n'
+          : JSON.stringify(packet(part))+'\n'
+        return new Response(new ReadableStream({
+          start(controller){
+            const encoder=new TextEncoder()
+            const first=encoder.encode(data(text.slice(0,split)))
+            controller.enqueue(first.slice(0,110))
+            controller.enqueue(first.slice(110))
+            state.releaseStream=()=>{
+              controller.enqueue(encoder.encode(data(text.slice(split))))
+              if(mistral) controller.enqueue(encoder.encode('event: speech.audio.done\ndata: {}\n\n'))
+              controller.close()
+            }
+          }
+        }),{headers:{'Content-Type':mistral?'text/event-stream':'application/x-ndjson'}})
+      }
+    },{model,mp3,mistral})
+    const page=await context.newPage()
+    await page.route('https://article.test/**',route=>route.fulfill({ contentType:'text/html',body:fixture }))
+    await page.goto('https://article.test/stream')
+    await inject(page)
+    await page.waitForTimeout(300)
+    await click(page,'Play')
+    await expect.poll(()=>worker.evaluate(()=>!!(globalThis as any).streamRequest)).toBe(true)
+    const request = await worker.evaluate(()=>(globalThis as any).streamRequest)
+    if(model==='eleven_v4_turbo'){
+      expect(request.url).toContain('text-to-dialogue/stream-input')
+      expect(request.url).not.toContain('fake-eleven')
+      expect(request.messages[0].voices).toEqual(['testVoice'])
+    }else if(model==='eleven_v4'||model==='eleven_v3'){
+      expect(request.url).toContain('text-to-dialogue/stream/with-timestamps')
+      expect(request.body.inputs[0].voice_id).toBe('testVoice')
+    }
+    const word = ()=>page.evaluate(()=>Array.from(CSS.highlights.values())
+      .flatMap(mark=>Array.from(mark,range=>range.toString())).join(''))
+    await expect.poll(word,{timeout:3500}).not.toBe('')
+    const first = await word()
+    await expect.poll(word,{timeout:1500}).not.toBe(first)
+    await locate(page,'Pause')
+    await worker.evaluate(()=>(globalThis as any).releaseStream())
+    await page.waitForTimeout(240)
+    await click(page,'Pause')
+    await click(page,'Play')
+    await expect.poll(()=>locate(page,'Pause').then(()=>true,()=>false)).toBe(true)
+    await click(page,'Close player')
+    await page.close()
+  })
+}
+const fixture = `<!doctype html><html lang="en"><body>
+  <nav>Menu</nav><article><h1>Reading across a page</h1>
+  <button>Subscribe now</button><div data-testid="ContextWidget"><ul><li>Widget</li></ul></div>
+  <div data-testid="paragraph-0">Every <em>sen</em>tence matters. Keep links to <a href="#">the article</a> and omit controls.<span style="display:none">Hidden</span></div>
+  <p>This story contains enough text to read. A second sentence finishes the article.</p>
+  <div data-testid="follow-topics-section"><h2>Follow topics</h2></div></article>
+  <footer>Read Next</footer></body></html>`
+
+test('isolated reader uses timestamps, filters UI, seeks, remembers drag position and closes', async ({},info) => {
+  await worker.evaluate(async audio => {
+    const state = globalThis as any
+    state.calls = []
+    const {prefs} = await chrome.storage.local.get<any>('prefs')
+    await chrome.storage.local.set({key:'test-key',prefs:{...prefs,provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'test'}})
+    state.fetch = async (url:string, init:RequestInit) => {
+      const {text} = JSON.parse(init.body as string)
+      state.calls.push({text,url,header:new Headers(init.headers).get('xi-api-key')})
+      const characters = Array.from(text as string)
+      const starts = characters.map((_,i)=>i*3/characters.length)
+      return new Response(JSON.stringify({ audio_base64:audio,alignment:{
+        characters, character_start_times_seconds:starts, character_end_times_seconds:starts.map(n=>n+0.02)
+      }}))
+    }
+  },tone())
+  const page = await context.newPage()
+  await page.route('https://article.test/**', route=>route.fulfill({contentType:'text/html',body:fixture,
+    headers:{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; media-src blob:"}}))
+  await page.goto('https://article.test/story')
+  await inject(page)
+  await page.waitForTimeout(350)
+  await page.screenshot({path:info.outputPath('reader.png')})
+  await click(page,'Play')
+  await page.waitForTimeout(450)
+  await page.screenshot({path:info.outputPath('playing.png')})
+  const activeWord = () => page.evaluate(() => Array.from(CSS.highlights.values())
+    .flatMap(mark => Array.from(mark, range => range.toString())).join(''))
+  const firstWord = await activeWord()
+  expect(firstWord).toMatch(/\w/)
+  const calls = await worker.evaluate(()=> (globalThis as any).calls)
+  expect(calls).toHaveLength(1)
+  expect(calls[0].url).toContain('testVoice/stream/with-timestamps')
+  expect(calls[0].header).toBe('test-key')
+  expect(calls[0].text).toContain('Every sentence matters.')
+  expect(calls[0].text).not.toMatch(/Hidden|Subscribe|Read Next|Follow topics|Widget|Menu/)
+  expect(await page.content()).not.toContain('test-key')
+  await click(page,'Pause')
+  await click(page,'Seek')
+  await click(page,'Play')
+  await page.waitForTimeout(250)
+  expect(await activeWord()).not.toBe(firstWord)
+  await click(page,'Pause')
+  expect(await worker.evaluate(()=> (globalThis as any).calls.length)).toBe(1)
+  await click(page,'Mute')
+  await click(page,'Unmute')
+  const point = await locate(page,grip)
+  await page.mouse.move(point.x,point.y)
+  await page.mouse.down()
+  await page.mouse.move(350,200,{steps:5})
+  const positions = page.evaluate(() => new Promise<number[]>(resolve => {
+    const host = document.documentElement.lastElementChild!
+    const values: number[] = []
+    document.addEventListener('pointerup', () => {
+      const start = performance.now()
+      function record() {
+        values.push(host.getBoundingClientRect().left)
+        if (performance.now() - start < 600) requestAnimationFrame(record)
+        else resolve(values)
+      }
+      record()
+    }, { once:true, capture:true })
+  }))
+  await page.waitForTimeout(35)
+  await page.mouse.up()
+  const frames = await positions
+  expect(new Set(frames.filter(x=>x>25 && x<198).map(Math.round)).size).toBeGreaterThan(3)
+  expect(Math.min(...frames)).toBeLessThan(24)
+  expect(Math.min(...frames)).toBeGreaterThanOrEqual(9)
+  expect(frames.at(-1)).toBeCloseTo(24,1)
+  const corner = await locate(page,grip)
+  expect(corner.x).toBeCloseTo(175,0)
+  expect(corner.y).toBeLessThan(45)
+  await page.mouse.move(corner.x,corner.y)
+  await page.keyboard.down('Control')
+  await page.mouse.down()
+  await page.mouse.move(552,355,{steps:5})
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await page.waitForTimeout(200)
+  await click(page,'Close player')
+  expect(await activeWord()).toBe('')
+  await inject(page)
+  await page.waitForTimeout(240)
+  const free = await locate(page,grip)
+  expect(Math.abs(free.x-552)).toBeLessThan(2)
+  expect(Math.abs(free.y-355)).toBeLessThan(2)
+  await inject(page)
+  await expect(locate(page,grip)).rejects.toThrow('Missing')
+  await page.close()
+})
+
+test('Mistral uses a separate key and decodes the same selection audio when media URLs are blocked',async ({},info)=>{
+  await worker.evaluate(async audio=>{
+    const state = globalThis as any
+    state.calls = []
+    const {prefs} = await chrome.storage.local.get<any>('prefs')
+    await chrome.storage.local.set({key:'test-key',mistralKey:'mock-mistral',prefs:{...prefs,provider:'mistral',
+      mistralVoice:'gb_jane_neutral',expressiveness:2,revision:'m-test'}})
+    state.fetch = async (url:string, init:RequestInit) => {
+      state.calls.push({url,params:JSON.parse(init.body as string),token:new Headers(init.headers).get('authorization')})
+      return new Response(JSON.stringify({ audio_data:audio }))
+    }
+  },(await readFile('tests/stream.mp3')).toString('base64'))
+  const page = await context.newPage()
+  await page.route('https://article.test/**',route=>route.fulfill({contentType:'text/html',body:fixture,
+    headers:{'Content-Security-Policy':"default-src 'none'; media-src 'none'"}}))
+  await page.goto('https://article.test/strict')
+  await page.evaluate(()=>{
+    const range = document.createRange()
+    const node = document.querySelector('p')!.firstChild!
+    range.setStart(node,5)
+    range.setEnd(node,39)
+    window.getSelection()!.addRange(range)
+  })
+  await inject(page)
+  await page.waitForTimeout(280)
+  await click(page,'Play')
+  await page.waitForTimeout(500)
+  await page.screenshot({path:info.outputPath('mistral.png')})
+  expect(await page.evaluate(()=>window.getSelection()?.toString())).toBe('')
+  const calls = await worker.evaluate(()=> (globalThis as any).calls)
+  expect(calls).toHaveLength(1)
+  expect(calls[0].url).toBe('https://api.mistral.ai/v1/audio/speech')
+  expect(calls[0].token).toBe('Bearer mock-mistral')
+  expect(calls[0].params.input).toBe('This story contains enough text to read.'.slice(5,39))
+  expect(calls[0].params.voice_id).toBe('gb_jane_neutral')
+  expect(calls[0].params.model).toBe('voxtral-mini-tts-3-0')
+  expect(calls[0].params.stream).toBe(true)
+  await click(page,'Pause')
+  await click(page,'Close player')
+  await page.close()
+})
+
+test('word navigation, focus preferences, and the selection-only menu action', async () => {
+  const page = await context.newPage()
+  await page.route('https://article.test/**', route=>route.fulfill({ contentType:'text/html', body:fixture }))
+  await page.goto('https://article.test/interaction')
+  await worker.evaluate(async audio => {
+    const state = globalThis as any
+    // update rejects if no menu item was actually registered at install.
+    await chrome.contextMenus.update('lamplight-narrate',{enabled:true})
+    state.calls = []
+    await chrome.storage.local.set({key:'mock',prefs:{provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'interactions',
+      autoPause:'off',follow:false,highlight:true}})
+    state.fetch = async (_url:string, init:RequestInit) => {
+      const {text} = JSON.parse(init.body as string)
+      state.calls.push(text)
+      const characters = Array.from(text as string)
+      const times = characters.map((_,i)=>i*3/characters.length)
+      return new Response(JSON.stringify({ audio_base64:audio,alignment:{
+        characters, character_start_times_seconds:times, character_end_times_seconds:times.map(n=>n+.01)
+      }}))
+    }
+  },tone())
+  const word = ()=>page.evaluate(()=>Array.from(CSS.highlights.values())
+    .flatMap(mark=>Array.from(mark,range=>range.toString())).join(''))
+  const calls = ()=>worker.evaluate(()=> (globalThis as any).calls as string[])
+  await inject(page)
+  await page.waitForTimeout(300)
+  await page.locator('em').click()
+  await expect.poll(word).toBe('sentence')
+  expect(await calls()).toHaveLength(0)
+  await page.getByRole('link').click()
+  await page.waitForTimeout(260)
+  expect(await word()).toBe('sentence')
+  await click(page,'Play')
+  await expect.poll(calls).toHaveLength(1)
+  await expect.poll(()=>locate(page,'Pause').then(()=>true,()=>false)).toBe(true)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await page.waitForTimeout(100)
+  await locate(page,'Pause')
+  await page.locator('h1').click({position:{x:12,y:15}})
+  await expect.poll(word,{intervals:[30]}).toBe('Reading')
+  await expect.poll(word,{intervals:[25]}).toBe('across')
+  expect(await calls()).toHaveLength(1)
+  await click(page,'Pause')
+
+  const configurePause = async (mode:string)=>{
+    await worker.evaluate(async mode=>{
+      const {prefs}=await chrome.storage.local.get<any>('prefs')
+      await chrome.storage.local.set({prefs:{...prefs,autoPause:mode}})
+    },mode)
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await page.waitForTimeout(150)
+  }
+  await configurePause('blur')
+  await click(page,'Play')
+  await page.waitForTimeout(100)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await locate(page,'Play')
+  await configurePause('hidden')
+  await click(page,'Play')
+  await page.waitForTimeout(100)
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await locate(page,'Pause')
+  await settings.bringToFront()
+  await page.waitForTimeout(200)
+  const hidden = await page.evaluate(()=>document.hidden)
+  await page.bringToFront()
+  if (!hidden) {
+    // Headless tabs may all remain visible. Dispatch the browser state in
+    // the same isolated world that owns the listener.
+    await worker.evaluate(async()=>{
+      const [tab]=await chrome.tabs.query({url:'https://article.test/interaction*'})
+      await chrome.scripting.executeScript({target:{tabId:tab.id!},func:()=>{
+        Object.defineProperty(document,'hidden',{value:true,configurable:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+        Reflect.deleteProperty(document,'hidden')
+      }})
+    })
+  }
+  await locate(page,'Play')
+
+  const selected = await page.evaluate(()=>{
+    const r=document.createRange()
+    r.selectNodeContents(document.querySelector('p')!)
+    const s=window.getSelection()!
+    s.removeAllRanges()
+    s.addRange(r)
+    return s.toString()
+  })
+  await worker.evaluate(async selectionText=>{
+    const [tab]=await chrome.tabs.query({url:'https://article.test/interaction*'})
+    ;(globalThis as any).testMenuAction({menuItemId:'lamplight-narrate',selectionText},tab)
+  },selected)
+  await expect.poll(calls).toEqual([expect.any(String),selected])
+  await expect.poll(word).not.toBe('')
+  await click(page,'Close player')
+  await page.close()
+})
