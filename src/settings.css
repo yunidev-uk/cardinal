@@ -66,7 +66,7 @@ input[type=range]::-webkit-slider-thumb { appearance:none; width:14px; height:14
 .section-title { margin-bottom:14px }
 .section-title h2 { margin:0 }
 .reset { height:24px; margin-right:-6px; color:#737584 }
-.stage { border-radius:16px; padding:18px 0 calc(var(--player-height,121px) + 56px); position:relative; border:1px solid #dedbf2; overflow:hidden; background-color:#f0eefa; background-image:radial-gradient(#d5d0ed .85px,transparent 1px); background-size:16px 16px; background-position:0 0 }
+.stage { border-radius:16px; padding:18px 0 calc(var(--player-height,103px) + 56px); position:relative; border:1px solid #dedbf2; overflow:hidden; background-color:#f0eefa; background-image:radial-gradient(#d5d0ed .85px,transparent 1px); background-size:16px 16px; background-position:0 0 }
 #sample {
   margin:auto; width:min(92%,408px); padding:6px 10px; border-radius:10px;
   min-height:calc(3lh + 12px); max-height:calc(6lh + 12px); overflow-y:auto; scrollbar-width:thin;

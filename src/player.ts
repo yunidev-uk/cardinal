@@ -32,7 +32,7 @@ export function createPlayer(o: PlayerOptions) {
   style('left', '0')
   style('top', '0')
   style('z-index', preview ? '1' : '2147483647')
-  style('width', preview ? 'min(302px, 100% - 24px)' : 'min(302px, 100vw - 16px)')
+  style('width', preview ? 'min(285px, 100% - 24px)' : 'min(285px, 100vw - 16px)')
   const shadow = host.attachShadow({ mode: 'closed' })
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(css)
@@ -42,20 +42,20 @@ export function createPlayer(o: PlayerOptions) {
     <div class="panel" role="region" aria-label="Lamplight audio player">
       <div class="top">
         <div class="grip" role="button" tabindex="0" aria-label="Move player with arrow keys. Hold Control for free placement." title="Drag to a corner · Hold Ctrl to place freely"></div>
-        <button id="close" aria-label="Close player" title="Close player">${icon('close',16)}</button>
+        <button id="close" aria-label="Close player" title="Close player">${icon('close',15)}</button>
       </div>
       <div class="row">
-        <button id="play" aria-label="Play" title="Play">${icon('play',18)}</button>
+        <button id="play" aria-label="Play" title="Play">${icon('play',22)}</button>
         <input aria-label="Seek" id="seek" type="range" min="0" max="10000" value="0">
-        <span class="time"><span id="current">0:00</span> / <span id="total">0:00</span></span>
+        <span class="time"><span id="current">0:00</span>/<span id="total">0:00</span></span>
       </div>
       <div class="row bottom">
-        <label class="speed" title="Playback speed"><span></span>${icon('down',14)}
+        <label class="speed" title="Playback speed"><span></span>${icon('down',16)}
           <select aria-label="Playback speed">${rates.map(n => '<option value="' + n + '">' + speed(n) + '</option>').join('')}</select>
         </label>
         <button id="mute"></button>
         <input aria-label="Volume" id="volume" title="Volume" type="range" min="0" max="100">
-        <button id="gear" title="Reader settings" aria-label="Reader settings">${icon('settings', 19)}</button>
+        <button id="settings" title="Reader settings" aria-label="Reader settings">${icon('settings',22)}</button>
       </div>
       <p role="status" id="error"></p>
     </div>`
@@ -69,7 +69,7 @@ export function createPlayer(o: PlayerOptions) {
     if (el.title === label) return
     el.title = label
     el.setAttribute('aria-label', label)
-    el.innerHTML = icon(name, 18)
+    el.innerHTML = icon(name, el === play ? 22 : 20)
   }
 
   let state = { ...o.controls }
@@ -131,7 +131,7 @@ export function createPlayer(o: PlayerOptions) {
   }
   seek.onpointercancel = () => { seeking = false }
   get('#close').onclick = o.onClose
-  get('#gear').onclick = o.onSettings
+  get('#settings').onclick = o.onSettings
   shadow.addEventListener('keydown', e => {
     const event = e as KeyboardEvent
     if (event.key === 'Escape') o.onClose()

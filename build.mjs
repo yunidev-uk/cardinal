@@ -30,6 +30,7 @@ for (const [, name] of faces.matchAll(/url\(\.\/files\/([\w-]+\.woff2)\)/g)) {
 files['settings.css'] = Buffer.concat([Buffer.from(faces.replaceAll('./files/', '') + '\n'), files['settings.css']])
 files['Noto-Sans-license.txt'] = await readFile(font + 'LICENSE')
 files['Readability-license.txt'] = await readFile('node_modules/@mozilla/readability/LICENSE.md')
+files['Lucide-license.txt'] = await readFile('node_modules/lucide/LICENSE')
 await mkdir(outdir, { recursive: true })
 for (const [name, data] of Object.entries(files)) await writeFile(outdir + '/' + name, data)
 await writeFile('lamplight.zip', zipSync(files, { level: 9 }))

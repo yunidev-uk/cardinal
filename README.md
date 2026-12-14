@@ -57,6 +57,6 @@ When streaming playback is unavailable, the player buffers the same audio withou
 
 Use Node.js 22.17 or newer. Run `npm ci`, `npx playwright install chromium`, then `npm test`. Build separately with `npm run build`. The output is an unpacked `extension` directory and a key-free `lamplight.zip`. Reload the unpacked extension in Chrome after rebuilding and refresh open article tabs.
 
-The reader prefers semantic article markup and uses Mozilla Readability on a detached copy for less structured sites. Word highlighting uses DOM ranges and the CSS Custom Highlight API. Licenses for Mozilla Readability and the bundled Noto Sans font are included in each build.
+The reader prefers semantic article markup and uses Mozilla Readability on a detached copy for less structured sites. Word highlighting uses DOM ranges and the CSS Custom Highlight API. Each build includes licenses for Mozilla Readability, the Lucide player icons and the bundled Noto Sans font.
 
 See [the test report](TESTING.md) for site coverage and verification details.

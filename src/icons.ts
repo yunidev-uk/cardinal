@@ -1,13 +1,15 @@
-const paths = {
-  play: '<path fill="currentColor" stroke="none" d="M6 4.8c0-1.6 1.6-2.4 3-1.6l11.3 7.2c1.2.7 1.2 2.5 0 3.2L9 20.8c-1.4.8-3 0-3-1.6Z"/>',
-  pause: '<g fill="currentColor" stroke="none"><rect x="5.5" y="4" width="4.8" height="16" rx="1.5"/><rect x="14" y="4" width="4.8" height="16" rx="1.5"/></g>',
+import { ChevronDown, LoaderCircle, Pause, Play, SquareArrowDownLeftEnter, Volume2, VolumeX, X, createElement } from 'lucide'
+
+const icons = {
+  play: Play,
+  pause: Pause,
+  loading: LoaderCircle,
+  volume: Volume2,
+  mute: VolumeX,
+  down: ChevronDown,
+  settings: SquareArrowDownLeftEnter,
+  close: X,
   autoPause: '<circle cx="12" cy="12" r="9.5"/><path d="M10 9v6m4-6v6"/>',
-  close: '<path d="m6 6 12 12M6 18 18 6"/>',
-  volume: '<path d="M11 4 5.5 8.5H2.6v7h2.9L11 20zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
-  mute: '<path d="M11 4 5.5 8.5H2.6v7h2.9L11 20zM16 9l6 6m-6 0 6-6"/>',
-  down: '<path d="m6.5 9.5 5.5 5.4 5.5-5.4"/>',
-  settings: '<path d="m9.5 3 .6-1h3.8l1 2.7 1.8 1.1 2.8-.5 2 3.4-1.9 2.2V13l1.9 2.3-2 3.4-2.8-.5-1.8 1.1-1 2.7h-3.8l-1-2.7-1.8-1.1-2.8.5-2-3.4L4.4 13v-2.1L2.5 8.7l2-3.4 2.8.5 1.8-1.1z"/><circle cx="12" cy="12" r="3.3"/>',
-  loading: '<path d="M21 12a9 9 0 1 1-9-9"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   hidden: '<path d="m3 3 18 18m-11.3-16A10 10 0 0 1 12 5c6.5 0 10 7 10 7a23 23 0 0 1-3.1 4M6.5 6.5A19 19 0 0 0 2 12s3.5 7 10 7c1.9 0 3.5-.6 5-1.5M10 10a3 3 0 0 0 4 4"/>',
   refresh: '<path d="M20 6v5h-5M4 18v-5h5m-4.9-3a8 8 0 0 1 14.2-3L20 10M4 14l1.7 3a8 8 0 0 0 14.2-3"/>',
@@ -21,6 +23,11 @@ const paths = {
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/>',
   undo: '<path d="M3 4v6h6M3.3 10a9 9 0 1 1 .8 6"/>',
 }
-export type Icon = keyof typeof paths
-export const icon = (name: Icon, size = 18) =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`
+export type Icon = keyof typeof icons
+export function icon(name: Icon, size = 18) {
+  const shape = icons[name]
+  if (typeof shape !== 'string') {
+    return createElement(shape, { width: size, height: size, 'aria-hidden': 'true' }).outerHTML
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`
+}

@@ -191,7 +191,8 @@ async function locate(page: Page, name: string) {
     const match = nodes.find(n => n.name?.value === name)
     if (!match) throw new Error('Missing ' + name + ': ' + nodes.map(n=>n.name?.value).filter(Boolean).join(' ').slice(-650))
     const {model} = await client.send('DOM.getBoxModel', {backendNodeId:match.backendDOMNodeId})
-    return {x:(model.border[0]+model.border[4])/2, y:(model.border[1]+model.border[5])/2}
+    const [left, top, , , right, bottom] = model.border
+    return {x:(left+right)/2, y:(top+bottom)/2, width:right-left, height:bottom-top}
   } finally { await client.detach() }
 }
 
@@ -487,6 +488,37 @@ test('an in-flight ElevenLabs prefetch plays and seeks by word before its last p
   await page.close()
 })
 
+test('compact player keeps both control rows usable on narrow pages', async () => {
+  const page = await context.newPage()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.route('https://article.test/**', route => route.fulfill({contentType:'text/html',body:fixture}))
+  await page.goto('https://article.test/compact')
+  await inject(page)
+  for (const width of [1024, 240]) {
+    await page.setViewportSize({width,height:600})
+    const panel = await locate(page,'Lamplight audio player')
+    expect(panel.width).toBe(Math.min(285,width-16))
+    expect(panel.height).toBeLessThanOrEqual(105)
+    const left = panel.x-panel.width/2, right = panel.x+panel.width/2
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(right).toBeLessThanOrEqual(width)
+    for (const row of [['Play','Seek'], ['Playback speed','Mute','Volume','Reader settings']]) {
+      let edge = left
+      const first = await locate(page,row[0])
+      for (const name of row) {
+        const control = await locate(page,name)
+        expect(control.y).toBeCloseTo(first.y,0)
+        expect(control.height).toBeGreaterThanOrEqual(28)
+        expect(control.x-control.width/2).toBeGreaterThanOrEqual(edge)
+        edge = control.x+control.width/2
+        expect(edge).toBeLessThanOrEqual(right)
+      }
+    }
+  }
+  await click(page,'Close player')
+  await page.close()
+})
+
 test('Ctrl-drag releases even when the page interrupts the pointer sequence', async () => {
   const page = await context.newPage()
   await page.route('https://article.test/**', route => route.fulfill({contentType:'text/html',body:fixture}))
@@ -601,7 +633,7 @@ test('isolated reader uses timestamps, filters UI, seeks, remembers drag positio
   expect(Math.min(...frames)).toBeGreaterThanOrEqual(9)
   expect(frames.at(-1)).toBeCloseTo(24,1)
   const corner = await locate(page,grip)
-  expect(corner.x).toBeCloseTo(175,0)
+  expect(corner.x).toBeCloseTo(24 + (await locate(page,'Lamplight audio player')).width/2, 1)
   expect(corner.y).toBeLessThan(45)
   await page.mouse.move(corner.x,corner.y)
   await page.keyboard.down('Control')
