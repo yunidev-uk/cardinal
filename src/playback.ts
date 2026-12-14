@@ -5,6 +5,7 @@ import { clamp, type Preferences, type Controls } from './preferences'
 import { splitArticle, wordTimes, indexAt, estimateTimes, appendAlignment, provisionalTimes, type Part } from './timing'
 
 type Sound = { blob: Blob, times: number[] }
+type PendingSound = { audio: Uint8Array<ArrayBuffer>[], times: number[], notify?: () => void }
 export type Progress = {
   current: number, duration: number, playing: boolean, loading: boolean, estimated: boolean
 }
@@ -21,6 +22,7 @@ export class Playback {
   private loading = false
   private version = 0
   private cache = new Map<number, Promise<Sound>>()
+  private pending = new Map<number, PendingSound>()
   private measured = new Set<number>()
   private audio?: HTMLAudioElement
   private stream?: ReturnType<typeof mp3Stream>
@@ -64,6 +66,8 @@ export class Playback {
 
   private detachAudio() {
     clearInterval(this.timer)
+    const pending = this.pending.get(this.partIndex)
+    if (pending) pending.notify = undefined
     this.stream?.dispose()
     this.stream = undefined
     if (this.audio) {
@@ -97,6 +101,7 @@ export class Playback {
   destroy() {
     this.release()
     this.lifetime.abort()
+    this.pending.clear()
     this.cache.clear()
     this.word(-1)
   }
@@ -204,32 +209,9 @@ export class Playback {
       if (this.prefs.provider === 'device') {
         await this.startLocal(id)
       } else {
-        // A seek needs the final offsets. A new passage can play immediately
-        // where Chromium supports MP3 MediaSource and the page permits it.
-        let live = this.seconds === 0 && this.cue === undefined &&
-          typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg')
-        const ready = this.prepare(this.partIndex, (bytes, times) => {
-          if (!live || id !== this.version) return
-          if (!this.stream) {
-            // Buffered JSON responses and non-MP3 codecs can still use the
-            // regular media element or the memory decoder.
-            if (bytes[0] !== 0xff && bytes[0] !== 0x49) { live = false; return }
-            this.startStream(times, id, () => {
-              if (!live || id !== this.version) return
-              live = false
-              if (this.audio && !this.loading) this.seconds = this.audio.currentTime
-              this.detachAudio()
-              this.loading = true
-              this.report()
-              // If the failure occurs after generation, the awaiting code
-              // below has already returned. Reuse the same cached passage.
-              void ready.then(sound => {
-                if (id === this.version && !this.audio && !this.decoded) this.playSound(sound, id)
-              }, () => {})
-            })
-          }
-          this.stream?.push(bytes)
-        })
+        const ready = this.prepare(this.partIndex)
+        const pending = this.pending.get(this.partIndex)
+        if (pending) this.listenToStream(pending, ready, id)
         const sound = await ready
         if (id !== this.version) return
         if (this.stream) this.stream.end()
@@ -243,9 +225,43 @@ export class Playback {
     }
   }
 
+  // Attach to a new request or a prefetch already in progress. Each listener
+  // replays the available bytes once, then follows the same request live.
+  private listenToStream(pending: PendingSound, ready: Promise<Sound>, id: number) {
+    if (typeof MediaSource === 'undefined' || !MediaSource.isTypeSupported('audio/mpeg')) return
+    const cue = this.cue
+    // Slider offsets need the final duration. Only ElevenLabs sends exact
+    // word offsets before the complete audio has arrived.
+    if (cue === undefined ? this.seconds !== 0 : this.prefs.provider !== 'eleven') return
+    const { audio, times } = pending
+    let sent = 0
+    const fallback = () => {
+      if (id !== this.version || !this.stream) return
+      if (this.audio && !this.loading) this.seconds = this.audio.currentTime
+      this.detachAudio()
+      this.loading = true
+      this.report()
+      // A site can block MediaSource even after the response completes.
+      void ready.then(sound => {
+        if (id === this.version && !this.audio && !this.decoded) this.playSound(sound, id)
+      }, () => {})
+    }
+    pending.notify = () => {
+      if (id !== this.version || !audio.length) return
+      if (!this.stream) {
+        if (audio[0][0] !== 0xff && audio[0][0] !== 0x49) return
+        const offset = cue === undefined ? 0 : times[cue]
+        if (!Number.isFinite(offset)) return
+        this.startStream(times, offset, fallback)
+      }
+      while (this.stream && sent < audio.length) this.stream.push(audio[sent++])
+    }
+    pending.notify()
+  }
+
   // Keep compressed audio only for the life of this player. Seeking or replaying
   // a generated passage never makes another paid request.
-  private prepare(index: number, push?: (bytes: Uint8Array<ArrayBuffer>, times: number[]) => void) {
+  private prepare(index: number) {
     const cached = this.cache.get(index)
     if (cached) return cached
     const part = this.parts[index]
@@ -253,16 +269,16 @@ export class Playback {
     const words = this.article.words
     const timed = this.prefs.provider === 'eleven'
     const times = timed ? [] : provisionalTimes(part, words)
+    const pending: PendingSound = { audio, times }
+    this.pending.set(index, pending)
     const alignment: Alignment = { characters: [], character_start_times_seconds: [], character_end_times_seconds: [] }
     const task = this.generate(part.text, clip => {
       if (clip.alignment) {
         appendAlignment(alignment, clip.alignment)
         times.splice(0, times.length, ...wordTimes(part, words, alignment, true))
       }
-      if (!clip.audio_base64) return
-      const bytes = Uint8Array.from(atob(clip.audio_base64), c => c.charCodeAt(0))
-      audio.push(bytes)
-      push?.(bytes, times)
+      if (clip.audio_base64) audio.push(Uint8Array.from(atob(clip.audio_base64), c => c.charCodeAt(0)))
+      pending.notify?.()
     }, this.lifetime.signal).then(async () => {
       if (!audio.length) throw new Error('The provider returned no audio.')
       const blob = new Blob(audio, { type: 'audio/mpeg' })
@@ -270,13 +286,13 @@ export class Playback {
         : estimateTimes(part, words, await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer()))
       times.splice(0, times.length, ...final)
       return { times, blob }
-    })
+    }).finally(() => this.pending.delete(index))
     this.cache.set(index, task)
     return task
   }
 
-  private startStream(times: number[], id: number, fallback: () => void) {
-    const stream = this.stream = mp3Stream(fallback)
+  private startStream(times: number[], offset: number, fallback: () => void) {
+    const stream = this.stream = mp3Stream(offset, () => this.track(times, () => audio.currentTime), fallback)
     const audio = this.audio = stream.audio
     audio.volume = this.controls.volume
     audio.playbackRate = this.controls.rate
@@ -287,9 +303,6 @@ export class Playback {
         this.measured.add(this.partIndex)
       }
     }
-    audio.play().then(() => {
-      if (id === this.version && this.stream === stream) this.track(times, () => audio.currentTime)
-    }).catch(() => { if (this.stream === stream) fallback() })
   }
 
   private playSound(sound: Sound, id: number) {

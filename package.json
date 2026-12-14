@@ -1,6 +1,6 @@
 {
   "name": "lamplight",
-  "version": "1.3.0",
+  "version": "1.3.2",
   "description": "Read articles aloud with synchronized word highlighting.",
   "scripts": {
     "test": "npm run check && npm run build && playwright test",

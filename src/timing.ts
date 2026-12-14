@@ -24,7 +24,7 @@ export function splitArticle(text: string, words: Word[], lang: string, short: b
   const parts: Part[] = []
   let start = 0, first = 0, boundary = 0
   while (start < text.length && first < words.length) {
-    const limit = short ? 235 : (start ? 1150 : 360)
+    const limit = short ? 235 : (start ? 600 : 360)
     const stop = Math.min(start + limit, text.length)
     let end = start
     while (boundary < sentences.length && sentences[boundary] <= stop) end = sentences[boundary++]

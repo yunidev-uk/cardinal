@@ -39,7 +39,11 @@ Voxtral supplies no word timestamps. Lamplight starts with an estimated pace of 
 
 Cloud playback and previews use provider credits. Saving a cloud provider requires a nonblank key. To remove an active key, clear the field, select another configured provider or Device voices, then save. A rejected request shows an error in the player. Lamplight never switches providers automatically.
 
-The reader sends passages to the selected provider only when you start playback and prepares up to one passage ahead. It plays incoming MP3 chunks on supported pages. A seek into a new passage waits for the full recording to determine the target time. When streaming playback is unavailable, the player buffers the same audio without another paid request. Pausing or closing cannot undo a request already sent. Audio stays in memory during the session. A voice change resets the session.
+Playback sends one passage at a time to the selected provider and prepares up to one passage ahead. ElevenLabs passages have a 360-character limit for the opening and 600 thereafter. Mistral passages have a 235-character limit. Lamplight prefers sentence boundaries.
+
+On supported pages, Lamplight plays incoming MP3 audio even when the next passage is still downloading. Clicking an ElevenLabs word starts playback once its timestamp and audio arrive. Jumping far into a new passage can still take time because the audio arrives in order. Seeking with the slider needs the final duration, and Mistral word jumps need the completed recording.
+
+When streaming playback is unavailable, the player buffers the same audio without another paid request. Pausing or closing cannot undo a request already sent. Audio stays in memory during the session. A voice change resets the session.
 
 ## Privacy and limitations
 

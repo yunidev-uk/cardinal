@@ -432,6 +432,104 @@ const fixture = `<!doctype html><html lang="en"><body>
   <div data-testid="follow-topics-section"><h2>Follow topics</h2></div></article>
   <footer>Read Next</footer></body></html>`
 
+test('an in-flight ElevenLabs prefetch plays and seeks by word before its last packet', async () => {
+  const mp3 = (await readFile('tests/stream.mp3')).toString('base64')
+  const opening = 'Introduction ' + 'first '.repeat(47) + 'ends.'
+  const later = 'Beginning ' + 'second '.repeat(38) + 'landing onward ' + 'third '.repeat(45) + 'done.'
+  await worker.evaluate(async audio => {
+    const state = globalThis as any
+    state.calls = []
+    await chrome.storage.local.set({key:'mock',controls:{rate:1,volume:0.2},prefs:{
+      provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'partial',follow:false,highlight:true
+    }})
+    state.fetch = async (_url:string, init:RequestInit) => {
+      const text:string = JSON.parse(init.body as string).text
+      state.calls.push(text)
+      return new Response(new ReadableStream({
+        start(controller) {
+          const packet = (input:string) => {
+            const characters = Array.from(input)
+            const times = characters.map((_,i) => 2*i/characters.length)
+            controller.enqueue(new TextEncoder().encode(JSON.stringify({audio_base64:audio,alignment:{
+              characters,character_start_times_seconds:times,character_end_times_seconds:times.map(t=>t+2/input.length)
+            }}) + '\n'))
+          }
+          const target = text.indexOf('landing')
+          if (target < 0) { packet(text); controller.close(); return }
+          packet(text.slice(0,target))
+          state.sendMiddle = () => packet(text.slice(target,target+30))
+          state.sendEnd = () => { packet(text.slice(target+30)); controller.close() }
+        }
+      }))
+    }
+  },mp3)
+  const page = await context.newPage()
+  const body = '<html lang="en"><body><article><p>'+opening+'</p><p>'+
+    later.replace('landing','<em>landing</em>')+'</p></article></body></html>'
+  await page.route('https://article.test/**', route=>route.fulfill({contentType:'text/html',body}))
+  await page.goto('https://article.test/prefetch')
+  await inject(page)
+  const word = () => page.evaluate(()=>Array.from(CSS.highlights.values())
+    .flatMap(mark=>Array.from(mark,range=>range.toString())).join(''))
+  const calls = () => worker.evaluate(()=>(globalThis as any).calls)
+  await click(page,'Play')
+  await expect.poll(calls).toEqual([opening,later])
+  await expect.poll(word,{intervals:[40]}).toBe('second')
+  await page.locator('em').click()
+  await expect.poll(word,{intervals:[40]}).toBe('landing')
+  await locate(page,'Cancel loading')
+  await worker.evaluate(()=>(globalThis as any).sendMiddle())
+  await expect.poll(word,{intervals:[35],timeout:1600}).toBe('onward')
+  await locate(page,'Pause')
+  expect(await calls()).toEqual([opening,later])
+  await worker.evaluate(()=>(globalThis as any).sendEnd())
+  await click(page,'Close player')
+  await page.close()
+})
+
+test('Ctrl-drag releases even when the page interrupts the pointer sequence', async () => {
+  const page = await context.newPage()
+  await page.route('https://article.test/**', route => route.fulfill({contentType:'text/html',body:fixture}))
+  await page.goto('https://article.test/drag')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await inject(page)
+  await page.keyboard.down('Control')
+  for (const [index,interrupt] of ['missed-up','capture','blur','no-buttons','ordinary'].entries()) {
+    const gripAt = await locate(page,grip)
+    const target = { x: 365 + 90 * index, y: 233 + 48 * index }
+    await page.evaluate(mode => {
+      window.addEventListener('pointerdown', e => {
+        if (mode === 'capture') {
+          // A site can take capture even after the grip captured the pointer.
+          window.addEventListener('pointermove', () => document.body.setPointerCapture(e.pointerId), {once:true})
+        }
+      }, {once:true})
+      if (mode === 'missed-up' || mode === 'no-buttons') {
+        const root = mode === 'missed-up' ? document : window
+        root.addEventListener('pointerup', e => e.stopImmediatePropagation(), {capture:true,once:true})
+      }
+      if (mode === 'no-buttons') {
+        window.addEventListener('lostpointercapture', e => e.stopImmediatePropagation(), {capture:true,once:true})
+      }
+    },interrupt)
+    await page.mouse.move(gripAt.x,gripAt.y)
+    await page.mouse.down()
+    await page.mouse.move(target.x,target.y)
+    if (interrupt === 'blur') await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+    if (interrupt === 'capture' || interrupt === 'blur') await page.mouse.move(target.x+65,target.y+60)
+    await page.mouse.up()
+    // Hover over where the grip was dropped, without another mouse press.
+    await page.mouse.move(target.x+15,target.y)
+    await page.mouse.move(target.x+47,target.y)
+    const dropped = await locate(page,grip)
+    expect(Math.abs(dropped.x-target.x),interrupt).toBeLessThan(2)
+    expect(Math.abs(dropped.y-target.y),interrupt).toBeLessThan(2)
+  }
+  await page.keyboard.up('Control')
+  await click(page,'Close player')
+  await page.close()
+})
+
 test('isolated reader uses timestamps, filters UI, seeks, remembers drag position and closes', async ({},info) => {
   await worker.evaluate(async audio => {
     const state = globalThis as any

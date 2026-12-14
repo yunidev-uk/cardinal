@@ -141,7 +141,7 @@ export function createPlayer(o: PlayerOptions) {
   shadow.addEventListener('click', e => e.stopPropagation())
 
   let pos: Position = o.position ?? { x: 1, y: 1, free: false }
-  let drag: { id: number, x: number, y: number } | null = null
+  let drag: { id: number, x: number, y: number, free: boolean, events: AbortController } | null = null
   let frame = 0
   let left = 0, top = 0
   function bounds() {
@@ -183,31 +183,55 @@ export function createPlayer(o: PlayerOptions) {
     }
     frame = requestAnimationFrame(tick)
   }
-  function finish(free: boolean) {
+  function savePosition(free: boolean) {
     const { x, y } = bounds()
     pos = {
-      x: free ? left / (x || 1) : Number(left > x/2),
-      y: free ? top / (y || 1) : Number(top > y/2), free
+      x: free ? clamp(left / (x || 1)) : Number(left > x/2),
+      y: free ? clamp(top / (y || 1)) : Number(top > y/2), free
     }
-    drag = null
     place(!free)
     o.onMove(pos)
   }
+  function clearDrag() {
+    if (!drag) return
+    const { id, events } = drag
+    drag = null
+    events.abort()
+    if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id)
+  }
+  function drop(free?: boolean) {
+    if (!drag) return
+    const keepPosition = free ?? drag.free
+    clearDrag()
+    savePosition(keepPosition)
+  }
   grip.onpointerdown = e => {
-    if (e.button || drag) return
+    if (e.button || !e.isPrimary) return
+    if (drag && drag.id !== e.pointerId) return
+    clearDrag()
     cancelAnimationFrame(frame)
     grip.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, x: e.clientX - left, y: e.clientY - top }
+    const events = new AbortController()
+    drag = { id: e.pointerId, x: e.clientX - left, y: e.clientY - top, free: e.ctrlKey || e.metaKey, events }
+    // A site can intercept pointerup or steal capture. Only listen globally
+    // for the duration of this drag and finish it at most once.
+    const options = { signal: events.signal, capture: true }
+    window.addEventListener('pointerup', up => {
+      if (up.pointerId === drag?.id) drop(up.ctrlKey || up.metaKey)
+    }, options)
+    window.addEventListener('blur', () => drop(), { signal: events.signal })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) drop() }, options)
   }
   grip.onpointermove = e => {
     if (drag?.id !== e.pointerId) return
+    if (!(e.buttons & 1)) return drop()
+    drag.free = e.ctrlKey || e.metaKey
     const { x, y } = bounds()
     move(clamp(e.clientX - drag.x, 0, x), clamp(e.clientY - drag.y, 0, y))
   }
-  grip.onpointerup = e => { if (e.pointerId === drag?.id) finish(e.ctrlKey || e.metaKey) }
-  grip.onpointercancel = () => { drag = null; place() }
+  grip.onlostpointercapture = grip.onpointercancel = e => { if (e.pointerId === drag?.id) drop() }
   grip.onkeydown = e => {
-    if (!e.key.startsWith('Arrow')) return
+    if (drag || !e.key.startsWith('Arrow')) return
     e.preventDefault()
     const { x, y } = bounds()
     const free = e.ctrlKey || e.metaKey
@@ -215,7 +239,7 @@ export function createPlayer(o: PlayerOptions) {
     const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')
     if (free) {
       move(clamp(left + dx * 12, 0, x), clamp(top + dy * 12, 0, y))
-      finish(true)
+      savePosition(true)
     } else {
       pos = { x: dx ? Number(dx > 0) : Number(left > x/2), y: dy ? Number(dy > 0) : Number(top > y/2), free }
       place(true)
@@ -238,6 +262,7 @@ export function createPlayer(o: PlayerOptions) {
     error: (message: string) => { get('#error').textContent = message },
     reset: () => { pos = o.position ?? { x:1, y:1, free:false }; place(true) },
     remove() {
+      clearDrag()
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', resize)

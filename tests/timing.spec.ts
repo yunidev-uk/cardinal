@@ -20,7 +20,7 @@ test('both chunk sizes cover a long article in order and preserve word offsets',
     let offset = 0
     for (const part of parts) {
       expect(part.first).toBe(offset)
-      expect(part.text.length).toBeLessThanOrEqual(short ? 235 : 1150)
+      expect(part.text.length).toBeLessThanOrEqual(short ? 235 : (part.first ? 600 : 360))
       expect(part.text).toBe(text.slice(part.offset,part.offset + part.text.length))
       const last = words[part.first + part.count - 1]
       expect(last.end).toBeLessThanOrEqual(part.offset + part.text.length)
