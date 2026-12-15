@@ -10,10 +10,10 @@
   --accent: #bc1233;
 }
 @keyframes appear { from { opacity:0; transform:translateY(4px) scale(.98) } }
-button, select, input { cursor: pointer; color: inherit; margin:0; font: inherit; padding: 0; border: 0; background: none; }
-button, .speed, .grip { display: flex; align-items: center; justify-content: center; border-radius: 7px; }
-button:focus-visible, select:focus-visible, input:focus-visible, .grip:focus-visible { outline: 2px solid #715852; outline-offset: 3px }
-button:hover, .speed:hover { background:#fff0ee; color:var(--accent) }
+button, input { cursor: pointer; color: inherit; margin:0; font: inherit; padding: 0; border: 0; background: none; }
+button, .grip { display: flex; align-items: center; justify-content: center; border-radius: 7px; }
+button:focus-visible, input:focus-visible, .grip:focus-visible { outline: 2px solid #715852; outline-offset: 3px }
+button:hover { background:#fff0ee; color:var(--accent) }
 .top { position:relative; height:29px; display:flex; justify-content:center }
 .grip { width:calc(100% - 44px); cursor:grab; touch-action:none }
 .grip::before { content:""; height:4px; width:41px; border-radius:6px; background:#d6d6df; transition:background .15s, width .15s }
@@ -34,10 +34,19 @@ input:hover::-webkit-slider-thumb { transform:scale(1.15) }
 .time { white-space:nowrap; font-size:13px; font-variant-numeric:tabular-nums; color:#767582; letter-spacing:-.3px }
 #current { color:#252533; font-weight:600 }
 .bottom { margin:10px -4px 0; gap:10px }
-.speed { position:relative; padding:6px; gap:5px; font-size:14px; font-weight:600; min-width:67px; font-variant-numeric:tabular-nums }
+.speed { padding:6px; gap:5px; font-size:14px; font-weight:600; min-width:67px; font-variant-numeric:tabular-nums }
 .speed svg { color:#72727d }
-select { opacity:0; position:absolute; inset:0; width:100% }
-.speed:focus-within { outline:2px solid var(--accent) }
+.speed[aria-expanded=true] svg { transform:rotate(180deg) }
+#rates {
+  position:fixed; inset:auto; margin:0; padding:4px; background:white;
+  border:1px solid #e2e2e2; border-radius:4px; color:#333; font-size:14px;
+  font-variant-numeric:tabular-nums; overflow:auto; overscroll-behavior:contain;
+}
+#rates button { width:72px; height:26px; padding:0 6px; justify-content:space-between; border-radius:2px }
+#rates button[aria-checked=true] { font-weight:700 }
+#rates button[aria-checked=false] svg { visibility:hidden }
+#rates button:hover, #rates button:focus-visible { background:#f2f2f2; color:#222 }
+#rates button:focus-visible { outline-offset:-2px }
 #mute, #gear { height:29px; width:29px; color:#50505f }
 #mute { margin-left:auto }
 #volume { max-width:110px; color:#494957; margin-right:12px; flex-basis:50px }

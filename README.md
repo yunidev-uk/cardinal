@@ -21,6 +21,7 @@ Enter API keys only in the extension settings. Device voices work without a key.
 
 - Drag the top grip to snap to the nearest corner with a 24 px inset. Hold Ctrl or Command through release for free placement. Focus the grip and use arrow keys to reposition it with the keyboard.
 - Drag the top slider to seek. Unplayed sections contribute estimated times until their audio loads. Speed, volume and placement are remembered. Click the speaker to mute and the gear to open settings.
+- Click the speed to choose 0.75×, 1.00×, 1.25×, 1.50×, 1.75× or 2.00×. The checkmark shows the current speed. Use the arrow keys and Enter to choose, or Escape to cancel. Older saved speeds use the nearest available setting.
 - Click a word while playing to jump to it. When paused or before pressing Play, clicking a word cues it without requesting speech. Normal link clicks and text selections are left alone.
 - Auto-pause is off by default. Choose **When tab is hidden** for a tab switch or minimized window, or **When page loses focus** to include switching apps or focusing the address bar. Press Play to resume.
 - Highlight color, word highlighting and automatic scrolling can be changed independently. Click the preview passage to type or paste plain text, then press Play. Editing stops playback. Reset preview restores the muffin passage and player position. Custom text stays in that settings tab until reset or reload.
@@ -50,7 +51,7 @@ When streaming playback is unavailable, the player buffers the same audio withou
 - Narrate selection replaces the current playback in that tab and starts the chosen voice. If a form field or embedded frame has no corresponding top-level range, Cardinal can still speak the selection text supplied by Chrome but cannot highlight it in place.
 - Keys are kept in extension-local storage restricted to trusted extension contexts. They are masked in the UI. Local storage is not a password vault. Use restricted keys, keep your browser profile private and revoke exposed keys.
 - The extension reads the current top-level web document. Internal browser pages, the Chrome Web Store, built-in PDF viewers, cross-origin frames, canvas text and closed shadow trees are outside its scope. It cannot unlock subscriber content. When extraction misses content or includes clutter, select the desired passage and reopen the player.
-- Some sites block audio element URLs. Cardinal then decodes audio in memory with Web Audio. Speed adjustments on that fallback may change pitch.
+- For cloud voices, Cardinal preserves pitch when you change speed. On pages that block audio element URLs, it stretches the recording in memory using Web Audio. Device voices use the system’s speech engine.
 
 ## Development
 

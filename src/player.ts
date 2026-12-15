@@ -1,6 +1,6 @@
 import css from './player.css'
 import { icon, type Icon } from './icons'
-import { clamp, type Controls, type Position } from './preferences'
+import { clamp, speeds, type Controls, type Position } from './preferences'
 import type { Progress } from './playback'
 
 interface PlayerOptions {
@@ -37,7 +37,6 @@ export function createPlayer(o: PlayerOptions) {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(css)
   shadow.adoptedStyleSheets = [sheet]
-  const rates = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
   shadow.innerHTML = `
     <div class="panel" role="region" aria-label="Cardinal audio player">
       <div class="top">
@@ -50,9 +49,12 @@ export function createPlayer(o: PlayerOptions) {
         <span class="time"><span id="current">0:00</span> / <span id="total">0:00</span></span>
       </div>
       <div class="row bottom">
-        <label class="speed" title="Playback speed"><span></span>${icon('down',14)}
-          <select aria-label="Playback speed">${rates.map(n => '<option value="' + n + '">' + speed(n) + '</option>').join('')}</select>
-        </label>
+        <button class="speed" title="Playback speed" popovertarget="rates" aria-haspopup="menu" aria-expanded="false">
+          <span></span>${icon('down',14)}
+        </button>
+        <div id="rates" popover="auto" role="menu" aria-label="Playback speed">
+          ${speeds.map(n => `<button role="menuitemradio" tabindex="-1">${speed(n)}${icon('check',13)}</button>`).join('')}
+        </div>
         <button id="mute"></button>
         <input aria-label="Volume" id="volume" title="Volume" type="range" min="0" max="100">
         <button id="gear" title="Reader settings" aria-label="Reader settings">${icon('settings', 19)}</button>
@@ -63,7 +65,8 @@ export function createPlayer(o: PlayerOptions) {
   const get = <T extends HTMLElement = HTMLElement>(q: string) => shadow.querySelector<T>(q)!
   const play = get<HTMLButtonElement>('#play'), mute = get('#mute'), grip = get('.grip')
   const seek = get<HTMLInputElement>('#seek'), volume = get<HTMLInputElement>('#volume')
-  const select = get<HTMLSelectElement>('select')
+  const speedButton = get<HTMLButtonElement>('.speed'), menu = get('#rates')
+  const choices = Array.from(menu.querySelectorAll('button'))
   const time = get('#current'), total = get('#total')
   function button(el: HTMLElement, label: string, name: Icon) {
     if (el.title === label) return
@@ -78,9 +81,15 @@ export function createPlayer(o: PlayerOptions) {
   function fill(input: HTMLInputElement) {
     input.style.setProperty('--fill', input.valueAsNumber / Number(input.max) * 100 + '%')
   }
-  function drawControls() {
-    select.value = String(state.rate)
+  function drawSpeed() {
     get('.speed span').textContent = speed(state.rate)
+    speedButton.setAttribute('aria-label', 'Playback speed: ' + speed(state.rate))
+    choices.forEach((choice, i) => {
+      choice.autofocus = speeds[i] === state.rate
+      choice.setAttribute('aria-checked', String(choice.autofocus))
+    })
+  }
+  function drawControls() {
     volume.value = String(Math.round(state.volume * 100))
     fill(volume)
     if (state.volume) remembered = state.volume
@@ -102,6 +111,7 @@ export function createPlayer(o: PlayerOptions) {
     }
   }
 
+  drawSpeed()
   drawControls()
   play.onclick = e => { if (e.isTrusted) o.onToggle() }
   mute.onclick = () => {
@@ -115,11 +125,71 @@ export function createPlayer(o: PlayerOptions) {
     o.onControls(state, false)
   }
   volume.onchange = () => o.onControls(state, true)
-  select.onchange = () => {
-    state = { ...state, rate: Number(select.value) }
-    drawControls()
-    o.onControls(state, true)
+  // The top layer keeps the menu outside the clipped settings preview.
+  function placeMenu() {
+    if (!menu.matches(':popover-open')) return
+    const box = host.getBoundingClientRect()
+    const above = box.top - 8, below = innerHeight - box.bottom - 8
+    const up = above >= menu.scrollHeight + 2 || above >= below
+    menu.style.maxHeight = Math.max(0, up ? above : below) + 'px'
+    menu.style.top = up ? 'auto' : box.bottom + 4 + 'px'
+    menu.style.bottom = up ? innerHeight - box.top + 4 + 'px' : 'auto'
+    menu.style.left = clamp(speedButton.getBoundingClientRect().right - menu.offsetWidth, 4,
+      document.documentElement.clientWidth - menu.offsetWidth - 4) + 'px'
   }
+  function closeMenu() {
+    menu.hidePopover()
+    speedButton.focus({preventScroll:true})
+  }
+  menu.onbeforetoggle = event => {
+    const opening = event.newState === 'open'
+    speedButton.setAttribute('aria-expanded', String(opening))
+    if (opening) {
+      window.addEventListener('resize', placeMenu)
+      if (preview) window.addEventListener('scroll', placeMenu, true)
+    } else {
+      window.removeEventListener('resize', placeMenu)
+      window.removeEventListener('scroll', placeMenu, true)
+    }
+  }
+  // Popovers focus the autofocus item synchronously, even before the next frame.
+  menu.addEventListener('focusin', event => {
+    const selected = event.target as HTMLButtonElement
+    if (!selected.autofocus) return
+    placeMenu()
+    menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2
+  })
+  speedButton.onkeydown = event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      menu.showPopover()
+    }
+  }
+  choices.forEach((choice, i) => {
+    choice.onclick = () => {
+      closeMenu()
+      if (state.rate === speeds[i]) return
+      state = { ...state, rate: speeds[i] }
+      drawSpeed()
+      o.onControls(state, true)
+    }
+  })
+  menu.onkeydown = event => {
+    if (event.key === 'Tab') {
+      closeMenu()
+      return
+    }
+    const i = choices.indexOf(event.target as HTMLButtonElement)
+    const n = choices.length
+    const target = { ArrowDown:(i+1)%n, ArrowUp:(i+n-1)%n, Home:0, End:n-1 }[event.key]
+    if (target !== undefined) {
+      event.preventDefault()
+      choices[target].focus()
+    }
+  }
+  menu.addEventListener('focusout', event => {
+    if (!menu.contains(event.relatedTarget as Node) && event.relatedTarget !== speedButton) menu.hidePopover()
+  })
   seek.oninput = () => {
     seeking = true
     time.textContent = clock(duration * seek.valueAsNumber / 10000)
@@ -134,7 +204,11 @@ export function createPlayer(o: PlayerOptions) {
   get('#gear').onclick = o.onSettings
   shadow.addEventListener('keydown', e => {
     const event = e as KeyboardEvent
-    if (event.key === 'Escape') o.onClose()
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      if (menu.matches(':popover-open')) closeMenu()
+      else o.onClose()
+    }
     event.stopPropagation()
   })
   shadow.addEventListener('keyup', e => e.stopPropagation())
@@ -155,6 +229,7 @@ export function createPlayer(o: PlayerOptions) {
     // The host's all:initial !important reset wins over Web Animations.
     // Keep the transform at the same priority, including during the spring.
     style('transform', 'translate3d(' + x + 'px,' + y + 'px,0)')
+    placeMenu()
   }
   function place(animate = false) {
     if (drag) return
@@ -262,6 +337,7 @@ export function createPlayer(o: PlayerOptions) {
     error: (message: string) => { get('#error').textContent = message },
     reset: () => { pos = o.position ?? { x:1, y:1, free:false }; place(true) },
     remove() {
+      if (menu.matches(':popover-open')) menu.hidePopover()
       clearDrag()
       cancelAnimationFrame(frame)
       observer.disconnect()

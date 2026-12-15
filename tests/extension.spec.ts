@@ -192,10 +192,14 @@ async function locate(page: Page, name: string) {
   const client = await context.newCDPSession(page)
   try {
     const {nodes} = await client.send('Accessibility.getFullAXTree')
-    const match = nodes.find(n => n.name?.value === name)
+    // The trigger also displays the selected speed. Target the menu item when open.
+    const matches = nodes.filter(n => n.name?.value === name && n.backendDOMNodeId)
+    const match = matches.find(n => n.role?.value === 'menuitemradio') ?? matches[0]
     if (!match) throw new Error('Missing ' + name + ': ' + nodes.map(n=>n.name?.value).filter(Boolean).join(' ').slice(-650))
     const {model} = await client.send('DOM.getBoxModel', {backendNodeId:match.backendDOMNodeId})
-    return {x:(model.border[0]+model.border[4])/2, y:(model.border[1]+model.border[5])/2}
+    return {x:(model.border[0]+model.border[4])/2, y:(model.border[1]+model.border[5])/2,
+      height:model.border[5]-model.border[1], checked:match.properties?.find(p=>p.name==='checked')?.value.value,
+      focused:match.properties?.some(p=>p.name==='focused' && p.value.value)}
   } finally { await client.detach() }
 }
 
@@ -204,6 +208,66 @@ async function click(page: Page, name: string) {
   await page.mouse.click(point.x,point.y)
 }
 const grip = 'Move player with arrow keys. Hold Control for free placement.'
+
+test('speed menu shows six choices, supports keys and stays clear of the player', async ({},info) => {
+  const page = await context.newPage()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.goto(app + 'settings.html')
+  await page.waitForSelector('.stage > div')
+  await click(page,'Playback speed: 1.00×')
+  expect((await locate(page,'1.00×')).focused).toBe(true)
+  const panel = await locate(page,'Cardinal audio player')
+  const speeds = ['0.75×','1.00×','1.25×','1.50×','1.75×','2.00×']
+  const choices = await Promise.all(speeds.map(speed=>locate(page,speed)))
+  expect(choices.filter(c=>c.checked==='true')).toEqual([choices[1]])
+  expect(choices[0].y).toBeGreaterThan(0)
+  expect(choices.at(-1)!.y).toBeLessThan(panel.y-panel.height/2)
+  await page.screenshot({path:info.outputPath('speeds.png')})
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await locate(page,'Playback speed: 1.25×')
+  await expect(locate(page,'0.75×')).rejects.toThrow('Missing')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Escape')
+  await locate(page,'Playback speed: 1.25×')
+  await expect(locate(page,'0.75×')).rejects.toThrow('Missing')
+  await click(page,'Playback speed: 1.25×')
+  await click(page,'1.75×')
+  await locate(page,'Playback speed: 1.75×')
+  await click(page,'Playback speed: 1.75×')
+  await page.mouse.click(10,10)
+  await expect(locate(page,'1.00×')).rejects.toThrow('Missing')
+  await click(page,'Playback speed: 1.75×')
+  await expect.poll(()=>locate(page,'1.75×').then(c=>c.checked)).toBe('true')
+  await page.keyboard.press('Shift+Tab')
+  await expect(locate(page,'1.00×')).rejects.toThrow('Missing')
+  await page.route('https://article.test/**',route=>route.fulfill({ contentType:'text/html',body:fixture }))
+  await page.goto('https://article.test/rates')
+  await page.setViewportSize({width:390,height:490})
+  await inject(page)
+  await page.waitForTimeout(250)
+  await click(page,grip)
+  await page.keyboard.press('ArrowUp')
+  await page.waitForTimeout(200)
+  await click(page,'Playback speed: 1.00×')
+  const top = await locate(page,'Cardinal audio player')
+  await expect.poll(async () => (await locate(page,'0.75×')).y).toBeGreaterThan(top.y+top.height/2)
+  await click(page,'2.00×')
+  await expect.poll(()=>worker.evaluate(async ()=> (await chrome.storage.local.get<any>('controls')).controls.rate)).toBe(2)
+  await inject(page)
+  await inject(page)
+  await expect.poll(()=>locate(page,'Playback speed: 2.00×').then(()=>true,()=>false)).toBe(true)
+  await page.setViewportSize({width:390,height:250})
+  await click(page,'Playback speed: 2.00×')
+  await expect.poll(async () => (await locate(page,'2.00×')).y).toBeLessThan(240)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await locate(page,'Playback speed: 1.00×')
+  await click(page,'Close player')
+  await worker.evaluate(()=>chrome.storage.local.remove('position'))
+  await page.close()
+})
 
 const muffin = 'Morning muffin output met scheduled quality benchmarks across every batch. Uniform crumb density and moisture levels remained within target tolerances.'
 

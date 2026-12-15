@@ -1,0 +1,112 @@
+import type { Controls } from './preferences'
+
+// Waveform similarity overlap-add (WSOLA). Move the source window faster
+// or slower, but copy each short section at its original sample rate.
+export function stretchSpeech(input: AudioBuffer, rate: number) {
+  if (rate === 1) return input
+  const { sampleRate, numberOfChannels, length } = input
+  const output = new AudioBuffer({
+    numberOfChannels, sampleRate, length: Math.max(1, Math.round(length / rate))
+  })
+  const hop = Math.max(1, Math.min(Math.round(sampleRate * .012), Math.floor(length / 2)))
+  const radius = Math.round(sampleRate * .008)
+  const stride = Math.max(1, Math.round(sampleRate / 6000))
+  const fade = Float32Array.from({ length: hop }, (_, i) => .5 - .5 * Math.cos(Math.PI * i / hop))
+  const channels = Array.from({ length: numberOfChannels }, (_, i) => ({
+    src: input.getChannelData(i), dst: output.getChannelData(i)
+  }))
+
+  // Match the preceding window's tail, first coarsely, then to the nearest
+  // sample. All channels use the same splice to keep stereo in phase.
+  function match(out: number, size: number) {
+    const target = Math.min(Math.round(out * rate), length - size)
+    const left = Math.max(0, target - radius), right = Math.min(length - size, target + radius)
+    const overlap = Math.min(hop, size)
+    let active = channels[0], energy = 0
+    for (const channel of channels) {
+      let sum = 0
+      for (let i = 0; i < overlap; i += stride) sum += channel.dst[out+i] ** 2
+      if (sum > energy) { active = channel; energy = sum }
+    }
+    if (energy < 1e-12) return target
+    const { src, dst } = active
+    let best = target, score = -Infinity
+    function search(from: number, to: number, step: number) {
+      for (let pos = from; pos <= to; pos += step) {
+        let dot = 0, power = energy
+        for (let i = 0; i < overlap; i += stride) {
+          const a = dst[out+i], b = src[pos+i]
+          dot += a*b
+          power += b*b
+        }
+        // Prefer a nearby splice for repeating waveforms.
+        const similarity = 2*dot / power - .01 * Math.abs(pos-target) / radius
+        if (similarity > score) { score = similarity; best = pos }
+      }
+    }
+    search(left, right, stride)
+    search(Math.max(left, best-stride), Math.min(right, best+stride), 1)
+    return best
+  }
+
+  for (let out = 0; out < output.length; out += hop) {
+    const size = Math.min(2*hop, length, output.length-out)
+    const pos = out ? match(out, size) : 0
+    const overlap = out ? Math.min(hop, size) : 0
+    for (const {src,dst} of channels) {
+      for (let i = 0; i < overlap; i++) {
+        dst[out+i] += fade[i] * (src[pos+i] - dst[out+i])
+      }
+      dst.set(src.subarray(pos+overlap, pos+size), out+overlap)
+    }
+  }
+  return output
+}
+
+// AudioBufferSourceNode.playbackRate resamples the waveform. Instead, play
+// the stretched buffer at 1x and report time in the original recording.
+export function playBuffer(context: AudioContext, original: AudioBuffer, offset: number,
+  controls: Controls, ended: () => void) {
+  const volume = context.createGain()
+  volume.gain.value = controls.volume
+  volume.connect(context.destination)
+  let at: number, rate: number, source: AudioBufferSourceNode, fade: GainNode
+
+  function time() {
+    return Math.min(original.duration, offset + (context.currentTime - at) * rate)
+  }
+  function start(nextRate: number) {
+    const buffer = stretchSpeech(original, nextRate)
+    const now = context.currentTime
+    if (source) {
+      // Capture the position after rendering, while the old audio still plays.
+      offset = time()
+      source.onended = null
+      fade.gain.cancelAndHoldAtTime(now)
+      fade.gain.linearRampToValueAtTime(0, now + .006)
+      source.stop(now + .006)
+    }
+    at = now
+    rate = nextRate
+    source = context.createBufferSource()
+    source.buffer = buffer
+    fade = context.createGain()
+    fade.gain.setValueAtTime(0, now).linearRampToValueAtTime(1, now + .006)
+    source.connect(fade).connect(volume)
+    source.onended = ended
+    source.start(now, offset / rate)
+  }
+  start(controls.rate)
+  return {
+    time,
+    setControls(next: Controls) {
+      volume.gain.value = next.volume
+      if (next.rate !== rate) start(next.rate)
+    },
+    stop() {
+      source.onended = null
+      source.stop()
+      void context.close()
+    }
+  }
+}

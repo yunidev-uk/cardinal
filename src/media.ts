@@ -1,7 +1,6 @@
 // Append MP3 bytes serially. SourceBuffer can be busy when the next network
 // chunk arrives, and the final append must finish before endOfStream().
-export function mp3Stream(offset: number, onPlaying: () => void, onFailure: () => void) {
-  const audio = new Audio()
+export function mp3Stream(audio: HTMLAudioElement, offset: number, onPlaying: () => void, onFailure: () => void) {
   const media = new MediaSource()
   const queue: Uint8Array<ArrayBuffer>[] = []
   let buffer: SourceBuffer | undefined
@@ -47,7 +46,6 @@ export function mp3Stream(offset: number, onPlaying: () => void, onFailure: () =
   audio.src = URL.createObjectURL(media)
   if (!offset) playWhenReady()
   return {
-    audio,
     push(bytes: Uint8Array<ArrayBuffer>) { queue.push(bytes); pump() },
     end() { complete = true; pump() },
     dispose() {

@@ -1,4 +1,4 @@
-import { defaults, initialControls, type Setup, type Saved } from './preferences'
+import { defaults, readControls, type Setup, type Saved } from './preferences'
 import { generateSpeech } from './speech'
 
 // Chrome can restore the existing menu across an unpacked upgrade without
@@ -68,7 +68,7 @@ async function handle(message: any) {
       const { prefs, draft, key, mistralKey, controls, position } = await storage.get<Saved>(['prefs', 'draft', 'key', 'mistralKey', 'controls', 'position'])
       return {
         prefs: { ...defaults, ...(prefs ?? draft) }, hasKey: Boolean(prefs && (prefs.provider === 'mistral' ? mistralKey : key)?.trim()),
-        controls: { ...initialControls, ...controls }, position
+        controls: readControls(controls), position
       } as Setup
     }
     case 'controls':

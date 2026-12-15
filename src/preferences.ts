@@ -46,8 +46,16 @@ export const defaults: Preferences = {
   follow: true, highlight: true, autoPause: 'off', revision: ''
 }
 export const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n))
-export const initialControls = { rate: 1, volume: 0.85 }
+const initialControls = { rate: 1, volume: 0.85 }
 export type Controls = typeof initialControls
+export const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+// Older installations may have a speed that's no longer in the menu.
+export function readControls(saved?: Controls): Controls {
+  const {rate, volume} = { ...initialControls, ...saved }
+  const nearest = speeds.reduce((a, b) => Math.abs(b-rate) < Math.abs(a-rate) ? b : a, 1)
+  return { rate: nearest, volume }
+}
 export type Position = { x: number, y: number, free: boolean }
 export type Setup = {
   prefs: Preferences, hasKey: boolean, controls: Controls, position?: Position

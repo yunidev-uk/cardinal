@@ -1,4 +1,4 @@
-import { colors, defaults, initialControls, isDialogue, keyWarning, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
+import { colors, defaults, readControls, isDialogue, keyWarning, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
 import { icon, type Icon } from './icons'
 import { listVoices } from './eleven'
 import { classicVoices, professionalVoices, listWorkspaceVoices } from './mistral'
@@ -29,7 +29,7 @@ let available = [...voices]
 let workspace: WorkspaceVoice[] = []
 let player: ReturnType<typeof createPlayer>
 let playback: Playback
-let controls = { ...initialControls }
+let controls = readControls()
 let current = -1
 let dirty = false
 let localChoice = ''
@@ -301,7 +301,7 @@ get('.reset').onclick = () => {
 async function init() {
   saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','voiceName','mistralChoice','controls'])
   const prefs = { ...defaults, ...(saved.prefs ?? saved.draft) }
-  controls = { ...initialControls, ...saved.controls }
+  controls = readControls(saved.controls)
   chooseProvider(prefs.provider)
   key.value = saved.key ?? ''
   mistralKey.value = saved.mistralKey ?? ''

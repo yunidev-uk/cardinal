@@ -1,6 +1,7 @@
 import type { Article } from './article'
 import type { Alignment, Generate } from './chunks'
 import { mp3Stream } from './media'
+import { playBuffer } from './decoded'
 import { clamp, type Preferences, type Controls } from './preferences'
 import { splitArticle, wordTimes, indexAt, estimateTimes, appendAlignment, provisionalTimes, type Part } from './timing'
 
@@ -27,7 +28,7 @@ export class Playback {
   private audio?: HTMLAudioElement
   private stream?: ReturnType<typeof mp3Stream>
   private lifetime = new AbortController()
-  private decoded?: { context: AudioContext, source: AudioBufferSourceNode, gain: GainNode, at: number, offset: number }
+  private decoded?: ReturnType<typeof playBuffer>
   private utterance?: SpeechSynthesisUtterance
   private timer?: number
   private lastWord = -1
@@ -84,13 +85,8 @@ export class Playback {
     this.version++
     this.loading = this.playing = false
     this.detachAudio()
-    if (this.decoded) {
-      const { source, context } = this.decoded
-      source.onended = null
-      source.stop()
-      void context.close()
-      this.decoded = undefined
-    }
+    this.decoded?.stop()
+    this.decoded = undefined
     if (this.utterance) {
       this.utterance.onend = this.utterance.onerror = this.utterance.onboundary = this.utterance.onstart = null
       this.utterance = undefined
@@ -114,7 +110,7 @@ export class Playback {
   pause() {
     if (!this.playing) return
     if (this.audio && !this.loading) this.seconds = this.audio.currentTime
-    if (this.decoded) this.seconds = this.decodedTime()
+    if (this.decoded) this.seconds = this.decoded.time()
     this.release()
     this.report()
   }
@@ -129,14 +125,9 @@ export class Playback {
   setControls(next: Controls) {
     this.controls = next
     if (this.decoded) {
-      const state = this.decoded
-      state.gain.gain.value = next.volume
-      state.offset = this.decodedTime()
-      state.at = state.context.currentTime
-      state.source.playbackRate.value = next.rate
+      this.decoded.setControls(next)
     } else if (this.audio) {
-      this.audio.volume = next.volume
-      this.audio.playbackRate = next.rate
+      this.applyAudioControls(this.audio)
     } else if (this.utterance) {
       // System voices only accept speed and volume at utterance start.
       this.release()
@@ -291,11 +282,17 @@ export class Playback {
     return task
   }
 
-  private startStream(times: number[], offset: number, fallback: () => void) {
-    const stream = this.stream = mp3Stream(offset, () => this.track(times, () => audio.currentTime), fallback)
-    const audio = this.audio = stream.audio
+  private applyAudioControls(audio: HTMLAudioElement) {
     audio.volume = this.controls.volume
+    audio.preservesPitch = true
+    audio.defaultPlaybackRate = this.controls.rate
     audio.playbackRate = this.controls.rate
+  }
+
+  private startStream(times: number[], offset: number, fallback: () => void) {
+    const audio = this.audio = new Audio()
+    this.applyAudioControls(audio)
+    this.stream = mp3Stream(audio, offset, () => this.track(times, () => audio.currentTime), fallback)
     audio.onended = () => this.next()
     audio.ondurationchange = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -308,7 +305,7 @@ export class Playback {
   private playSound(sound: Sound, id: number) {
     const part = this.part
     const audio = this.audio = new Audio()
-    audio.volume = this.controls.volume
+    this.applyAudioControls(audio)
     audio.onended = () => this.next()
     audio.onerror = () => {
       if (id !== this.version) return
@@ -324,7 +321,6 @@ export class Playback {
         this.measured.add(this.partIndex)
       }
       audio.currentTime = this.seconds = this.cue === undefined ? ratio * part.duration : sound.times[this.cue]
-      audio.playbackRate = this.controls.rate
       audio.play().then(() => {
         if (id !== this.version) return
         this.track(sound.times, () => audio.currentTime)
@@ -361,27 +357,15 @@ export class Playback {
       const buffer = await context.decodeAudioData(await sound.blob.arrayBuffer())
       if (context.state === 'suspended') await context.resume()
       if (id !== this.version) { await context.close(); return }
-      const source = context.createBufferSource(), gain = context.createGain()
-      gain.gain.value = this.controls.volume
-      source.buffer = buffer
-      source.playbackRate.value = this.controls.rate
-      source.connect(gain).connect(context.destination)
       const offset = this.cue === undefined ? clamp(this.seconds / this.part.duration) * buffer.duration : sound.times[this.cue]
       this.part.duration = buffer.duration
       this.measured.add(this.partIndex)
-      this.decoded = { context, source, gain, at: context.currentTime, offset }
-      source.onended = () => this.next()
-      source.start(0, offset)
-      this.track(sound.times, () => this.decodedTime())
+      const decoded = this.decoded = playBuffer(context, buffer, offset, this.controls, () => this.next())
+      this.track(sound.times, decoded.time)
     } catch {
       if (id === this.version) this.fail(new Error('Could not decode audio. Try another voice.'))
       if (context.state !== 'closed') void context.close()
     }
-  }
-
-  private decodedTime() {
-    const { context, source, at, offset } = this.decoded!
-    return Math.min(this.part.duration, offset + (context.currentTime - at) * source.playbackRate.value)
   }
 
   private async startLocal(id: number) {
@@ -407,6 +391,7 @@ export class Playback {
     utterance.voice = voice
     utterance.lang = voice.lang
     utterance.volume = this.controls.volume
+    utterance.pitch = 1
     utterance.rate = this.controls.rate
     let hasWords = false
     let base = first
