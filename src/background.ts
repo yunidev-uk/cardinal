@@ -8,7 +8,8 @@ import { AccessDenied, forgetVerification, readPreferences } from './provider'
 const narrateMenuId = 'lamplight-narrate'
 
 // The page-side script only receives public reader preferences and audio.
-const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+const storageReady = FIREFOX ? Promise.resolve()
+  : chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 watchForUpdates(storageReady)
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
@@ -43,7 +44,7 @@ async function launch(tab: chrome.tabs.Tab, selection?: string) {
     }
     await chrome.scripting.executeScript({ target, files: ['content.js'] })
   } catch {
-    // Chrome settings, the Web Store and some document viewers disallow injection.
+    // Browser settings, add-on stores and some document viewers disallow injection.
     await chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#restricted') })
   }
 }

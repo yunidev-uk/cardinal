@@ -1,5 +1,7 @@
 node_modules/
 extension/
+extension-firefox/
+*.xpi
 *.zip
 test-results/
 playwright-report/

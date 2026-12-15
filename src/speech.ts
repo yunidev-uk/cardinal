@@ -1,9 +1,11 @@
 import { synthesize } from './eleven'
-import { AccessDenied } from './provider'
+import { AccessDenied, cloudConsent } from './provider'
 import { jsonEvents, type Emit } from './chunks'
 import type { Preferences, Saved } from './preferences'
 
 export async function generateSpeech(text: string, prefs: Preferences, secrets: Pick<Saved, 'key' | 'mistralKey'>, emit: Emit, cancel: AbortSignal) {
+  await cloudConsent('contains', true)
+  cancel.throwIfAborted()
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(60000)])
   if (prefs.provider === 'eleven') return synthesize(text, prefs, secrets.key ?? '', emit, signal)
   if (prefs.provider !== 'mistral' || !secrets.mistralKey) throw new Error('Enter your Mistral API key in Settings.')

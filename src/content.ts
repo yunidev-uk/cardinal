@@ -19,7 +19,8 @@ async function open(narrate?: string) {
   let playback: Playback
   let controls = setup.controls
   const sheet = new CSSStyleSheet()
-  const name = 'cardinal-' + crypto.randomUUID()
+  // randomUUID is unavailable on plain HTTP articles.
+  const name = 'cardinal-' + crypto.getRandomValues(new Uint32Array(4)).join('-')
   const mark = new Highlight()
   CSS.highlights.set(name, mark)
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]

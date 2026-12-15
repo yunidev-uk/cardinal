@@ -3,6 +3,19 @@ import { defaults, type Preferences, type Saved } from './preferences'
 export type Cloud = Exclude<Preferences['provider'], 'device'>
 export class AccessDenied extends Error {}
 
+// Firefox only allows prompting in a user gesture. Recheck on each speech
+// request because optional data permissions can be revoked in about:addons.
+export async function cloudConsent(action: 'request' | 'contains', speech: boolean) {
+  if (!FIREFOX) return
+  const permissions = {
+    permissions: [],
+    data_collection: speech ? ['authenticationInfo', 'websiteContent'] : ['authenticationInfo']
+  }
+  if (!await chrome.permissions[action](permissions)) {
+    throw new Error('Allow data sharing in Firefox to use cloud voices, or choose Device voices in Settings.')
+  }
+}
+
 // A response from an old request must not disable a replacement key.
 export async function forgetVerification(revision: string) {
   const { prefs } = await chrome.storage.local.get<Saved>('prefs')

@@ -1,9 +1,10 @@
 {
   "name": "cardinal",
-  "version": "1.4.5",
+  "version": "1.5.0",
   "description": "Read articles aloud with synchronized word highlighting.",
   "scripts": {
     "test": "npm run check && npm run build && playwright test",
+    "test:firefox": "npm run build && node --test tests/firefox.mjs",
     "build": "node build.mjs",
     "check": "tsc --noEmit"
   },
@@ -19,6 +20,7 @@
     "esbuild": "^0.28.2",
     "fflate": "^0.8.4",
     "playwright": "^1.66.0",
+    "selenium-webdriver": "4.48.0",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2"
   },

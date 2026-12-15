@@ -1,5 +1,5 @@
 import { colors, defaults, readControls, isDialogue, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
-import { AccessDenied, forgetVerification, readPreferences, verifyKey, type Cloud } from './provider'
+import { AccessDenied, cloudConsent, forgetVerification, readPreferences, verifyKey, type Cloud } from './provider'
 import { icon, type Icon } from './icons'
 import { showUpdate } from './updates'
 import { listVoices } from './eleven'
@@ -160,6 +160,7 @@ async function loadVoices(id: 'mistral' | 'eleven') {
   load.disabled = true
   message('Loading voices…')
   try {
+    await cloudConsent('request', false)
     if (id === 'mistral') {
       const list = await listWorkspaceVoices(secret)
       if (field.value.trim() !== secret) return
@@ -402,6 +403,7 @@ save.onclick = async () => {
     mistralCustom.focus()
     return
   }
+  let firstCheck = true
   for (const id of ['eleven', 'mistral'] as const) {
     const stored = id === 'eleven' ? saved.key : saved.mistralKey
     // Also check a new key entered in an expanded, inactive provider panel.
@@ -411,6 +413,9 @@ save.onclick = async () => {
     keyError(id)
     message('Checking API key…')
     try {
+      await cloudConsent(firstCheck ? 'request' : 'contains', prefs.provider !== 'device')
+      firstCheck = false
+      if (attempt.signal.aborted) return
       await verifyKey(id, keys[id], attempt.signal)
       if (attempt.signal.aborted) return
     } catch (error) {

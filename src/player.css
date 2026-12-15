@@ -31,6 +31,9 @@ input[type=range] { --fill:0%; appearance:none; flex:1; min-width:20px; height:2
 input::-webkit-slider-runnable-track { height:4px; border-radius:8px; background:linear-gradient(to right,currentColor var(--fill),#e6e5ec var(--fill)) }
 input::-webkit-slider-thumb { appearance:none; width:11px; height:11px; margin-top:-3.5px; border-radius:50%; background:currentColor }
 input:hover::-webkit-slider-thumb { transform:scale(1.15) }
+input::-moz-range-track { height:4px; border-radius:8px; background:linear-gradient(to right,currentColor var(--fill),#e6e5ec var(--fill)) }
+input::-moz-range-thumb { width:11px; height:11px; border:0; border-radius:50%; background:currentColor }
+input:hover::-moz-range-thumb { transform:scale(1.15) }
 .time { white-space:nowrap; font-size:13px; font-variant-numeric:tabular-nums; color:#767582; letter-spacing:-.3px }
 #current { color:#252533; font-weight:600 }
 .bottom { margin:10px -4px 0; gap:10px }
@@ -51,6 +54,7 @@ input:hover::-webkit-slider-thumb { transform:scale(1.15) }
 #mute { margin-left:auto }
 #volume { max-width:110px; color:#494957; margin-right:12px; flex-basis:50px }
 #volume::-webkit-slider-thumb { height:10px; width:10px; margin-top:-3px }
+#volume::-moz-range-thumb { height:10px; width:10px }
 #gear { margin-left:auto }
 #error { margin:8px 0 0; color:#9e3941; font-size:12px; line-height:1.4 }
 #error:empty { display:none }

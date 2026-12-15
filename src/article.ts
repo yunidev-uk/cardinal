@@ -92,7 +92,7 @@ export type Article = {
   language: string
 }
 // A selection from a frame or text field may have no range in the main document.
-// In that case use only what Chrome sent with the explicit menu command.
+// In that case use only what the browser sent with the explicit menu command.
 export function selectionText(text: string): Article {
   const language = document.documentElement.lang || navigator.language
   return { text, language, words: segmentWords(text, language), range: () => undefined, wordAt: () => -1 }
@@ -306,8 +306,12 @@ export function extractArticle(selection?: Range, sample?: HTMLElement): Article
     return r
   }
   function wordAt(x: number, y: number) {
-    const caret = document.caretRangeFromPoint(x, y)
-    if (!caret || !(caret.startContainer instanceof Text)) return -1
+    // Older Chromium builds only have the non-standard Range API.
+    const caret = document.caretPositionFromPoint?.(x, y)
+    const fallback = caret ? null : document.caretRangeFromPoint?.(x, y)
+    const node = caret?.offsetNode ?? fallback?.startContainer
+    const offset = caret?.offset ?? fallback?.startOffset
+    if (!(node instanceof Text) || offset === undefined) return -1
     // A caret can land on either edge of a glyph, including in an inline tag.
     // Check the actual client rect too, so blank margins never trigger a seek.
     let low = 0, high = words.length
@@ -315,7 +319,7 @@ export function extractArticle(selection?: Range, sample?: HTMLElement): Article
       const mid = (low + high) >> 1
       const r = range(mid)
       if (!r) return -1
-      if (r.comparePoint(caret.startContainer, caret.startOffset) > 0) low = mid + 1
+      if (r.comparePoint(node, offset) > 0) low = mid + 1
       else high = mid
     }
     for (const candidate of [low, low + 1]) {

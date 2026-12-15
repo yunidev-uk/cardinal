@@ -57,9 +57,11 @@ async function checkRelease() {
   if (!response.ok) return
   const { tag_name: tag, draft, prerelease, assets } = await response.json()
   const update = availableUpdate(tag)
-  // A published release can appear before its unpacked extension ZIP is uploaded.
+  // Releases may contain only one browser's package or still be uploading.
   const ready = update && !draft && !prerelease && Array.isArray(assets) && assets.some(asset =>
-    asset?.state === 'uploaded' && (asset.name === 'cardinal-' + update.version + '.zip' || asset.name === 'cardinal.zip'))
+    asset?.state === 'uploaded' && (FIREFOX
+      ? asset.name === 'cardinal-firefox-' + update.version + '.xpi'
+      : asset.name === 'cardinal-' + update.version + '.zip' || asset.name === 'cardinal.zip'))
   const next = ready ? tag : null
   await storage.set({ releaseTag: next })
   if (next !== releaseTag) await updateToolbar(next)

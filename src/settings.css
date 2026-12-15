@@ -67,6 +67,8 @@ output { color:var(--sub); font-size:12px; font-variant-numeric:tabular-nums }
 input[type=range] { appearance:none; margin-top:11px; display:block; height:16px; width:100% }
 input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:6px; background:linear-gradient(to right,var(--accent) var(--fill),var(--line) var(--fill)) }
 input[type=range]::-webkit-slider-thumb { appearance:none; width:14px; height:14px; border-radius:50%; background:var(--accent); border:2px solid white; box-shadow:0 0 0 1px #bc123333,0 1px 3px #281e2222; margin-top:-5px }
+input[type=range]::-moz-range-track { height:4px; border-radius:6px; background:linear-gradient(to right,var(--accent) var(--fill),var(--line) var(--fill)) }
+input[type=range]::-moz-range-thumb { box-sizing:border-box; width:14px; height:14px; border-radius:50%; background:var(--accent); border:2px solid white; box-shadow:0 0 0 1px #bc123333,0 1px 3px #281e2222 }
 .note { gap:7px; font-size:12.5px; font-weight:420; margin-top:14px; color:var(--sub); line-height:20px }
 .privacy { padding-left:3px }
 .section-title { margin-bottom:14px }

@@ -12,6 +12,23 @@ npm test
 
 The suite type-checks the source, builds the extension and runs Playwright in a temporary Chromium profile. It uses a local article fixture, synthetic audio and simulated provider responses. No API key is needed.
 
+## Test Firefox
+
+Run `npm run test:firefox` after `npm ci`. Selenium Manager locates or downloads Firefox and geckodriver. Set `FIREFOX_BINARY` to the path of a particular Firefox executable to test another version. Firefox 153 is the minimum because it [supports adopted stylesheets in extension content scripts](https://bugzilla.mozilla.org/show_bug.cgi?id=1751346).
+
+The test installs `cardinal-firefox.zip` temporarily in a fresh headless profile. Set `FIREFOX_XPI` to a signed XPI path to run the same checks with a regular installation. The test drives Firefox's toolbar, context menu and permission prompt in this isolated profile. It uses a loopback article with a restrictive content policy, Firefox's test voice, simulated Mistral responses and the bundled MP3. The normal install-time GitHub release check may run. Later checks use a simulated release and a real browser alarm.
+
+Coverage includes saved settings, preview and article highlighting, click-to-seek, device playback, player cleanup, browser-specific updates, selection-only narration and cloud consent. Revoking website content access must block the next speech request.
+
+## Build and sign a Firefox release
+
+`npm run build` writes `extension/` and `cardinal.zip` for Chromium and `extension-firefox/` and `cardinal-firefox.zip` for Firefox. The version in `src/manifest.json` must match `package.json`. Keep the Firefox add-on ID unchanged across releases.
+
+1. Run both test suites, then run `npx web-ext lint --source-dir extension-firefox`.
+2. Create a source ZIP with `src/`, `build.mjs`, `tsconfig.json`, `package.json`, `package-lock.json` and a README listing the build environment and the commands `npm ci` and `npm run build`. The output to compare is `extension-firefox/`.
+3. With the Mozilla developer credentials available as `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, run `npx web-ext sign --channel unlisted --source-dir extension-firefox --upload-source-code <source.zip>`.
+4. Test the returned XPI with `FIREFOX_XPI` set. Upload it as `cardinal-firefox-<version>.xpi` alongside `cardinal-<version>.zip` in the matching GitHub release. The update badge checks for these filenames.
+
 ## Coverage
 
 - **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes. It also checks the favicon URL that Chromium reports for the settings tab.
