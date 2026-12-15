@@ -4,7 +4,7 @@ Cardinal reads articles aloud in Chrome and highlights the current word on the p
 
 ## Install or update
 
-Download the **cardinal** ZIP from the [latest release](https://github.com/yunidev-uk/lamplight/releases/latest) and extract it to a folder you can keep in place.
+Download the **cardinal** ZIP from the [latest release](https://github.com/yunidev-uk/cardinal/releases/latest) and extract it to a folder you can keep in place.
 
 **Upgrading from Lamplight?** Extract the ZIP into the same folder you already load in Chrome. Replace the old files, click **Reload** on the extension at `chrome://extensions` and refresh any open article tabs. Using the same folder keeps your saved settings and keys.
 
