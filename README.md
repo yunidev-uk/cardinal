@@ -1,4 +1,4 @@
-# <img src="src/logo.svg" alt="" width="40" height="40" align="center"> Cardinal — Read Aloud & Follow Along
+# <img src="src/logo.svg" alt="" width="40" height="40" align="center"> Cardinal
 
 Cardinal reads articles aloud in Chrome and highlights the current word on the page. Choose ElevenLabs, Mistral or a voice installed on your device.
 

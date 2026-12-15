@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Cardinal — Read Aloud & Follow Along",
+  "name": "Cardinal",
   "short_name": "Cardinal",
   "description": "Read articles aloud with ElevenLabs, Mistral or device voices. Follow the words on the page with a movable audio player.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "minimum_chrome_version": "120",
   "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
   "host_permissions": ["https://api.elevenlabs.io/*", "https://api.mistral.ai/*"],

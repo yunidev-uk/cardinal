@@ -36,7 +36,7 @@ test.afterAll(async () => {
 
 test('Cardinal branding appears in Chrome and settings with every required icon size', async () => {
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
-  expect(manifest.name).toBe('Cardinal — Read Aloud & Follow Along')
+  expect(manifest.name).toBe('Cardinal')
   expect(manifest.short_name).toBe('Cardinal')
   expect(manifest.action?.default_title).toBe('Show or hide Cardinal')
   await expect(settings).toHaveTitle('Settings · Cardinal')
