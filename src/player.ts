@@ -1,5 +1,6 @@
 import css from './player.css'
 import { icon, type Icon } from './icons'
+import { showUpdate } from './updates'
 import { clamp, speeds, type Controls, type Position } from './preferences'
 import type { Progress } from './playback'
 
@@ -60,6 +61,9 @@ export function createPlayer(o: PlayerOptions) {
         <button id="gear" title="Reader settings" aria-label="Reader settings">${icon('settings', 19)}</button>
       </div>
       <p role="status" id="error"></p>
+      <a id="update" hidden target="_blank" rel="noopener noreferrer" title="View this release on GitHub">
+        <span></span>Download${icon('arrow',13)}
+      </a>
     </div>`
   container.append(host)
   const get = <T extends HTMLElement = HTMLElement>(q: string) => shadow.querySelector<T>(q)!
@@ -329,6 +333,7 @@ export function createPlayer(o: PlayerOptions) {
   place()
   return {
     host, update,
+    setRelease: (tag?: string | null) => showUpdate(get<HTMLAnchorElement>('#update'), tag),
     block: (message: string) => {
       play.disabled = Boolean(message)
       play.title = message || play.getAttribute('aria-label') || 'Play'

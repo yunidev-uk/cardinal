@@ -6,7 +6,9 @@ Cardinal reads articles aloud in Chrome and highlights the current word on the p
 
 Download the **cardinal** ZIP from the [latest release](https://github.com/yunidev-uk/cardinal/releases/latest) and extract it to a folder you can keep in place.
 
-**Upgrading from Lamplight?** Extract the ZIP into the same folder you already load in Chrome. Replace the old files, click **Reload** on the extension at `chrome://extensions` and refresh any open article tabs. Using the same folder keeps your saved settings and keys.
+**Updating Cardinal or upgrading from Lamplight?** Extract the ZIP into the same folder you already load in Chrome. Replace the old files, click **Reload** on the extension at `chrome://extensions` and refresh any open article tabs. Using the same folder keeps your saved settings and keys.
+
+Cardinal checks GitHub Releases at most once every 24 hours. When a newer stable release has a ZIP ready, an arrow appears on the toolbar icon. Click **Download** in the player or settings to open that release on GitHub and choose the **cardinal** ZIP under **Assets**. Updates are installed manually.
 
 For a new installation, follow these steps.
 
@@ -47,7 +49,8 @@ When streaming playback is unavailable, the player buffers the same audio withou
 
 ## Privacy and limitations
 
-- The extension requests active-tab access, script injection, a native selection context menu, local storage and the two speech API origins. It does not run on all sites automatically. No analytics, backend or remote code are used.
+- The extension requests active-tab access, script injection, a native selection context menu, local storage, scheduled alarms and the two speech API origins. It does not run on all sites automatically. No analytics, backend or remote code are used.
+- The update check requests public release information from GitHub, including when you use device voices. It sends no reading content, page URL, cookies or API keys. If a check fails, Cardinal waits another 24 hours before trying again.
 - Narrate selection replaces the current playback in that tab and starts the chosen voice. If a form field or embedded frame has no corresponding top-level range, Cardinal can still speak the selection text supplied by Chrome but cannot highlight it in place.
 - Keys are kept in extension-local storage restricted to trusted extension contexts. They are masked in the UI. Local storage is not a password vault. Use restricted keys, keep your browser profile private and revoke exposed keys.
 - The extension reads the current top-level web document. Internal browser pages, the Chrome Web Store, built-in PDF viewers, cross-origin frames, canvas text and closed shadow trees are outside its scope. It cannot unlock subscriber content. When extraction misses content or includes clutter, select the desired passage and reopen the player.

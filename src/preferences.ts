@@ -58,12 +58,12 @@ export function readControls(saved?: Controls): Controls {
 }
 export type Position = { x: number, y: number, free: boolean }
 export type Setup = {
-  prefs: Preferences, hasKey: boolean, controls: Controls, position?: Position
+  prefs: Preferences, hasKey: boolean, controls: Controls, position?: Position, releaseTag?: string | null
 }
 export type WorkspaceVoice = { id: string, name: string, professional: boolean }
 export type Saved = {
   prefs?: Preferences, draft?: Preferences, key?: string, mistralKey?: string, controls?: Controls,
-  position?: Position, voiceName?: string, mistralChoice?: WorkspaceVoice | null
+  position?: Position, voiceName?: string, mistralChoice?: WorkspaceVoice | null, releaseTag?: string | null
 }
 
 export async function request<T>(message: object): Promise<T> {

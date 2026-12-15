@@ -60,6 +60,7 @@ async function open(narrate?: string) {
     onToggle: toggle,
     onSeek: fraction => playback.seek(fraction)
   })
+  player.setRelease(setup.releaseTag)
 
   function toggle() {
       if (!narrate && !selected && (!article.words.length || !article.range(0))) {
@@ -89,6 +90,7 @@ async function open(narrate?: string) {
     if (closed) return
     const changedVoice = setup.prefs.revision !== next.prefs.revision || setup.hasKey !== next.hasKey
     setup = next
+    player.setRelease(next.releaseTag)
     if (changedVoice) {
       configure()
     } else {

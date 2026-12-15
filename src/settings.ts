@@ -1,5 +1,6 @@
 import { colors, defaults, readControls, isDialogue, keyWarning, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
 import { icon, type Icon } from './icons'
+import { showUpdate } from './updates'
 import { listVoices } from './eleven'
 import { classicVoices, professionalVoices, listWorkspaceVoices } from './mistral'
 import { generateSpeech } from './speech'
@@ -299,7 +300,12 @@ get('.reset').onclick = () => {
 }
 
 async function init() {
-  saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','voiceName','mistralChoice','controls'])
+  const update = get<HTMLAnchorElement>('#update')
+  chrome.storage.local.onChanged.addListener(changes => {
+    if (changes.releaseTag) showUpdate(update, changes.releaseTag.newValue)
+  })
+  saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','voiceName','mistralChoice','controls','releaseTag'])
+  showUpdate(update, saved.releaseTag)
   const prefs = { ...defaults, ...(saved.prefs ?? saved.draft) }
   controls = readControls(saved.controls)
   chooseProvider(prefs.provider)

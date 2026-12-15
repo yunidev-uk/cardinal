@@ -1,6 +1,7 @@
 import { test, expect, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
 import { cp, writeFile, readFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
+import { availableUpdate } from '../src/updates'
 
 let context: BrowserContext, worker: Worker, settings: Page, app: string
 const failures: string[] = []
@@ -16,8 +17,21 @@ test.beforeAll(async ({}, info) => {
   // listener registered with Chrome so we can replay its native event payload.
   const workerPath = path.join(dir,'background.js')
   const background = await readFile(workerPath,'utf8')
-  await writeFile(workerPath,background.replace('chrome.contextMenus.onClicked.addListener(',
-    'chrome.contextMenus.onClicked.addListener(globalThis.testMenuAction = '))
+  // Intercept the very first release check, before the worker starts.
+  const releases = `
+    const originalFetch = self.fetch.bind(self)
+    self.releases = { calls: [], body: { tag_name: 'v1.0.0', assets: [] } }
+    self.fetch = async (url, options) => {
+      if (!String(url).startsWith('https://api.github.com/')) return originalFetch(url, options)
+      const { calls, body } = self.releases
+      calls.push({url, credentials: options.credentials, referrerPolicy: options.referrerPolicy})
+      if (!body) throw new Error('Offline')
+      return Response.json(body)
+    }
+  `
+  await writeFile(workerPath,releases + background
+    .replace('chrome.contextMenus.onClicked.addListener(', 'chrome.contextMenus.onClicked.addListener(globalThis.testMenuAction = ')
+    .replace('chrome.runtime.onStartup.addListener(', 'chrome.runtime.onStartup.addListener(globalThis.testStartup = '))
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless:true, viewport:{ width:1366, height:880 },
     args:['--disable-extensions-except=' + dir, '--load-extension=' + dir]
@@ -208,6 +222,91 @@ async function click(page: Page, name: string) {
   await page.mouse.click(point.x,point.y)
 }
 const grip = 'Move player with arrow keys. Hold Control for free placement.'
+
+test('release tags compare numeric components and can only link to Cardinal', () => {
+  for (const tag of ['v1.4.3','1.4.3.0','v1.3.99','v1.5.0-rc.1','v9.0.0/../other','next',null]) {
+    expect(availableUpdate(tag,'1.4.3')).toBeUndefined()
+  }
+  expect(availableUpdate('v1.10.0','1.9.9')).toEqual({
+    version:'1.10.0', url:'https://github.com/yunidev-uk/cardinal/releases/tag/v1.10.0'
+  })
+  expect(availableUpdate('1.4.3.1','1.4.3')?.version).toBe('1.4.3.1')
+})
+
+test('daily release check shows a working download link only for a newer packaged release', async ({},info) => {
+  const day = 86400000
+  const notice = settings.locator('#update')
+  const badge = () => worker.evaluate(()=>chrome.action.getBadgeText({}))
+  const restart = () => worker.evaluate(async () => {
+    const state = globalThis as any
+    await Promise.all([state.testStartup(),state.testStartup()])
+    return state.releases.calls.length
+  })
+  const nextDay = (body:object | null) => worker.evaluate(async ({body,day})=>{
+    const state = globalThis as any
+    state.releases.body = body
+    await chrome.storage.local.set({releaseCheckedAt:Date.now()-day})
+    await Promise.all([state.testStartup(),state.testStartup()])
+    return state.releases.calls.length
+  },{body,day})
+  const release = {tag_name:'v9.10.0',html_url:'https://example.test/untrusted',
+    assets:[{name:'cardinal-9.10.0.zip',state:'uploaded'}]}
+  expect(await restart()).toBe(1)
+  const first = await worker.evaluate(async () => ({
+    calls:(globalThis as any).releases.calls,
+    checked:(await chrome.storage.local.get<any>('releaseCheckedAt')).releaseCheckedAt,
+    alarm:await chrome.alarms.get('cardinal-release')
+  }))
+  expect(first.calls).toEqual([{url:'https://api.github.com/repos/yunidev-uk/cardinal/releases/latest',
+    credentials:'omit',referrerPolicy:'no-referrer'}])
+  expect(first.alarm?.scheduledTime).toBe(first.checked+day)
+  await expect(notice).toBeHidden()
+  expect(await badge()).toBe('')
+  expect(await nextDay({...release,prerelease:true})).toBe(2)
+  expect(await badge()).toBe('')
+  expect(await nextDay({...release,draft:true})).toBe(3)
+  expect(await badge()).toBe('')
+  expect(await nextDay({...release,assets:[]})).toBe(4)
+  expect(await badge()).toBe('')
+
+  // Deliver an actual alarm, then verify both surfaces without reloading settings.
+  await worker.evaluate(async ({release,day})=>{
+    ;(globalThis as any).releases.body = release
+    await chrome.storage.local.set({releaseCheckedAt:Date.now()-day})
+    await chrome.alarms.create('cardinal-release',{when:Date.now()+50})
+  },{release,day})
+  const url = 'https://github.com/yunidev-uk/cardinal/releases/tag/v9.10.0'
+  await expect(notice).toBeVisible()
+  await expect(notice).toHaveAttribute('href',url)
+  await expect(notice).toHaveAttribute('rel','noopener noreferrer')
+  await expect.poll(badge).toBe('↑')
+  await settings.screenshot({path:info.outputPath('update-settings.png')})
+  await settings.setViewportSize({width:360,height:800})
+  expect(await settings.evaluate(()=>document.documentElement.scrollWidth)).toBe(360)
+  await settings.setViewportSize({width:1366,height:880})
+  const page = await context.newPage()
+  await page.route('https://article.test/**',route=>route.fulfill({ contentType:'text/html',body:fixture }))
+  await page.goto('https://article.test/update')
+  await inject(page)
+  await page.waitForTimeout(250)
+  await page.screenshot({path:info.outputPath('update-player.png')})
+  await context.route('https://github.com/**',route=>route.fulfill({contentType:'text/html',body:'Release'}))
+  const opened = context.waitForEvent('page')
+  await click(page,'Cardinal 9.10.0 available Download')
+  const tab = await opened
+  await expect(tab).toHaveURL(url)
+  await tab.close()
+  await context.unroute('https://github.com/**')
+  await page.close()
+  expect(await restart()).toBe(5)
+  expect(await nextDay(null)).toBe(6)
+  await worker.evaluate(async day=>chrome.storage.local.set({releaseCheckedAt:Date.now()-day+60000}),day)
+  expect(await restart()).toBe(6)
+  await expect(notice).toBeVisible()
+  expect(await nextDay({tag_name:'v1.0.0',assets:[{name:'cardinal.zip',state:'uploaded'}]})).toBe(7)
+  await expect(notice).toBeHidden()
+  expect(await badge()).toBe('')
+})
 
 test('speed menu shows six choices, supports keys and stays clear of the player', async ({},info) => {
   const page = await context.newPage()

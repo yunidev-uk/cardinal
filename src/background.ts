@@ -1,5 +1,6 @@
 import { defaults, readControls, type Setup, type Saved } from './preferences'
 import { generateSpeech } from './speech'
+import { watchForUpdates } from './updates'
 
 // Chrome can restore the existing menu across an unpacked upgrade without
 // firing onInstalled. Keep its original ID so saved entries still work.
@@ -16,6 +17,7 @@ const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED
     await chrome.storage.local.remove('prefs')
   }
 })
+watchForUpdates(storageReady)
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
     id: narrateMenuId, title: 'Narrate selection', contexts: ['selection'],
@@ -65,10 +67,11 @@ async function handle(message: any) {
   const storage = chrome.storage.local
   switch (message.type) {
     case 'setup': {
-      const { prefs, draft, key, mistralKey, controls, position } = await storage.get<Saved>(['prefs', 'draft', 'key', 'mistralKey', 'controls', 'position'])
+      const { prefs, draft, key, mistralKey, controls, position, releaseTag } = await storage.get<Saved>(
+        ['prefs', 'draft', 'key', 'mistralKey', 'controls', 'position', 'releaseTag'])
       return {
         prefs: { ...defaults, ...(prefs ?? draft) }, hasKey: Boolean(prefs && (prefs.provider === 'mistral' ? mistralKey : key)?.trim()),
-        controls: readControls(controls), position
+        controls: readControls(controls), position, releaseTag
       } as Setup
     }
     case 'controls':

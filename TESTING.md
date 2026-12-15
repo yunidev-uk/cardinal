@@ -15,6 +15,7 @@ The suite type-checks the source, builds the extension and runs Playwright in a 
 ## Coverage
 
 - **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes.
+- **Updates** uses simulated GitHub responses and a real browser alarm. It checks the 24-hour limit across startup events and failed checks, numeric version ordering, ZIP availability, the toolbar badge and the release links in settings and the player.
 - **Speed and pitch** measures a 440 Hz tone at 0.75× and 2.00× during streaming, cached playback and the Web Audio fallback. It also checks pitch, duration and stereo alignment at all six speeds, the checked menu item, keyboard controls, positioning and saved speeds.
 - **Settings** checks masked keys, whitespace validation, provider selection, saved settings, editable preview text, reset behavior and the layout of custom voice ID fields at desktop and narrow widths.
 - **Playback** delays the final audio packet for each supported model and checks that playback and highlighting start before it arrives. A separate test starts a prefetched passage and clicks a later word while that passage is still streaming. It verifies that playback reaches the next word before the response finishes, with one request per passage. Tests also cover restrictive media policies, API errors, workspace voices and playback without an automatic switch to device speech.

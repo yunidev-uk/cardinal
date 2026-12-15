@@ -26,6 +26,9 @@ h2 { font-size:17px; font-weight:635; line-height:24px; letter-spacing:-.42px; m
 .actions { gap:14px }
 #status, #restricted { color:var(--sub); font-size:13px }
 #restricted { margin-bottom:24px }
+#update { width:fit-content; margin-bottom:22px; font-size:13px }
+#update::before { content:""; width:7px; height:7px; background:var(--accent); border-radius:50%; margin-right:5px }
+#update span { color:var(--ink); margin-right:8px }
 #status.error { color:#b03942 }
 .columns { display:grid; grid-template-columns:1.12fr 1fr; gap:40px; padding-bottom:40px }
 .columns>* { min-width:0 }
