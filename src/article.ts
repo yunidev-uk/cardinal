@@ -191,7 +191,7 @@ function findBody(): { root: Element, selected?: Set<Element>, blocks: string } 
   const original = Array.from(document.querySelectorAll(blocks))
   try {
     const clone = document.cloneNode(true) as Document
-    clone.querySelectorAll(blocks).forEach((el, i) => el.setAttribute('data-lamplight-block', String(i)))
+    clone.querySelectorAll(blocks).forEach((el, i) => el.setAttribute('data-cardinal-block', String(i)))
     clone.querySelectorAll(skipped).forEach(el => el.remove())
     const parsed = new Readability<Element>(clone, {
       charThreshold: 80, disableJSONLD: true,
@@ -199,8 +199,8 @@ function findBody(): { root: Element, selected?: Set<Element>, blocks: string } 
     }).parse()?.content
     if (parsed) {
       const selected = new Set<Element>()
-      parsed.querySelectorAll('[data-lamplight-block]').forEach(copy => {
-        const node = original[Number(copy.getAttribute('data-lamplight-block'))]
+      parsed.querySelectorAll('[data-cardinal-block]').forEach(copy => {
+        const node = original[Number(copy.getAttribute('data-cardinal-block'))]
         if (node) selected.add(node)
       })
       if (selected.size) {

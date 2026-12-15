@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Settings · Lamplight</title>
+  <title>Settings · Cardinal</title>
   <link rel="icon" sizes="16x16" href="icon16.png">
   <link rel="icon" sizes="32x32" href="icon32.png">
   <link rel="stylesheet" href="settings.css">
@@ -12,13 +12,13 @@
 <body>
   <main class="wrap">
     <div class="heading">
-      <h1>Settings</h1>
+      <h1><img src="logo.svg" alt="" width="44" height="44">Cardinal <span>Settings</span></h1>
       <div class="actions">
         <span id="status" role="status"></span>
         <button id="save" class="primary" disabled>Save changes</button>
       </div>
     </div>
-    <p id="restricted" hidden>Chrome doesn’t allow Lamplight on that page. Open a regular article tab and click the Lamplight icon there.</p>
+    <p id="restricted" hidden>Chrome doesn’t allow Cardinal on that page. Open a regular article tab and click the Cardinal icon there.</p>
     <div class="columns">
       <section>
         <h2>Voice provider</h2>
@@ -91,7 +91,7 @@
                 <div class="line"><label for="expressiveness">Expressiveness</label><output for="expressiveness"></output></div>
                 <input type="range" id="expressiveness" min="1" max="5" step="0.1">
               </div>
-              <p class="note">Voxtral TTS 3 provides audio only. Lamplight estimates word timing from the recording.</p>
+              <p class="note">Voxtral TTS 3 provides audio only. Cardinal estimates word timing from the recording.</p>
             </div>
           </div>
           <div class="provider" id="device">

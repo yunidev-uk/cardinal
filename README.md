@@ -1,22 +1,21 @@
-# <img src="src/logo.svg" alt="" width="36" height="36" align="center"> Lamplight
+# <img src="src/logo.svg" alt="" width="40" height="40" align="center"> Cardinal — Read Aloud & Follow Along
 
-Lamplight reads articles aloud in Chrome and highlights the current word on the page. Choose ElevenLabs, Mistral or a voice installed on your device.
+Cardinal reads articles aloud in Chrome and highlights the current word on the page. Choose ElevenLabs, Mistral or a voice installed on your device.
 
-## Install
+## Install or update
 
-Build from source with Node.js 22.17 or newer.
+Download the **cardinal** ZIP from the [latest release](https://github.com/yunidev-uk/lamplight/releases/latest) and extract it to a folder you can keep in place.
 
-```sh
-npm ci
-npm run build
-```
+**Upgrading from Lamplight?** Extract the ZIP into the same folder you already load in Chrome. Replace the old files, click **Reload** on the extension at `chrome://extensions` and refresh any open article tabs. Using the same folder keeps your saved settings and keys.
+
+For a new installation, follow these steps.
 
 1. Open `chrome://extensions` in Chrome 120 or later and enable **Developer mode**.
-2. Click **Load unpacked** and select the folder containing the built extension's manifest. For a standard build, select `extension`. For a ZIP, extract it first.
-3. Choose a provider on the settings page and click **Save changes**. Pin Lamplight in Chrome's Extensions menu.
-4. Open an article. Click Lamplight, then Play. To hear one passage immediately, select it and right-click **Narrate selection**. Chrome shows the command only when there is a selection. The toolbar also works on a selection if you want to cue it first.
+2. Click **Load unpacked** and select the folder containing `manifest.json`. If you built from source, select `extension`.
+3. Choose a provider on the settings page and click **Save changes**. Pin Cardinal in Chrome's Extensions menu.
+4. Open an article. Click Cardinal, then Play. To hear one passage immediately, select it and right-click **Narrate selection**. Chrome shows the command only when there is a selection. The toolbar also works on a selection if you want to cue it first.
 
-Keep the installed folder in place. Enter API keys only in the extension settings. Device voices work without a key.
+Enter API keys only in the extension settings. Device voices work without a key.
 
 ## Controls
 
@@ -33,29 +32,29 @@ Keep the installed folder in place. Enter API keys only in the extension setting
 
 **Mistral** uses [Voxtral TTS 3 audio streaming](https://docs.mistral.ai/studio/audio/text-to-speech/stream-speech). Choose a Professional or Classic preset, enter a custom ID, or click **Load voices** to see [saved workspace voices](https://docs.mistral.ai/studio/audio/text-to-speech/voices). Saved professional voices appear under **Workspace · Professional**. Create and manage your voices in Mistral. Only the selected workspace voice is remembered when you save.
 
-Voxtral supplies no word timestamps. Lamplight starts with an estimated pace of 2.65 words per second and allocates more time to longer words. When a passage finishes downloading, Lamplight measures audio energy in 15 ms frames and distributes the words across the louder frames to account for pauses. Highlighting and jumps to a word remain approximate.
+Voxtral supplies no word timestamps. Cardinal starts with an estimated pace of 2.65 words per second and allocates more time to longer words. When a passage finishes downloading, Cardinal measures audio energy in 15 ms frames and distributes the words across the louder frames to account for pauses. Highlighting and jumps to a word remain approximate.
 
 **Device voices** use locally installed voices exposed by Chrome. Boundary events drive highlighting when available. Other voices use approximate timing. Speed or volume changes can restart speech at the current word. If the browser exposes no local voices, install a system voice or select a cloud provider.
 
-Cloud playback and previews use provider credits. Saving a cloud provider requires a nonblank key. To remove an active key, clear the field, select another configured provider or Device voices, then save. A rejected request shows an error in the player. Lamplight never switches providers automatically.
+Cloud playback and previews use provider credits. Saving a cloud provider requires a nonblank key. To remove an active key, clear the field, select another configured provider or Device voices, then save. A rejected request shows an error in the player. Cardinal never switches providers automatically.
 
-Playback sends one passage at a time to the selected provider and prepares up to one passage ahead. ElevenLabs passages have a 360-character limit for the opening and 600 thereafter. Mistral passages have a 235-character limit. Lamplight prefers sentence boundaries.
+Playback sends one passage at a time to the selected provider and prepares up to one passage ahead. ElevenLabs passages have a 360-character limit for the opening and 600 thereafter. Mistral passages have a 235-character limit. Cardinal prefers sentence boundaries.
 
-On supported pages, Lamplight plays incoming MP3 audio even when the next passage is still downloading. Clicking an ElevenLabs word starts playback once its timestamp and audio arrive. Jumping far into a new passage can still take time because the audio arrives in order. Seeking with the slider needs the final duration, and Mistral word jumps need the completed recording.
+On supported pages, Cardinal plays incoming MP3 audio even when the next passage is still downloading. Clicking an ElevenLabs word starts playback once its timestamp and audio arrive. Jumping far into a new passage can still take time because the audio arrives in order. Seeking with the slider needs the final duration, and Mistral word jumps need the completed recording.
 
 When streaming playback is unavailable, the player buffers the same audio without another paid request. Pausing or closing cannot undo a request already sent. Audio stays in memory during the session. A voice change resets the session.
 
 ## Privacy and limitations
 
 - The extension requests active-tab access, script injection, a native selection context menu, local storage and the two speech API origins. It does not run on all sites automatically. No analytics, backend or remote code are used.
-- Narrate selection replaces the current playback in that tab and starts the chosen voice. If a form field or embedded frame has no corresponding top-level range, Lamplight can still speak the selection text supplied by Chrome but cannot highlight it in place.
+- Narrate selection replaces the current playback in that tab and starts the chosen voice. If a form field or embedded frame has no corresponding top-level range, Cardinal can still speak the selection text supplied by Chrome but cannot highlight it in place.
 - Keys are kept in extension-local storage restricted to trusted extension contexts. They are masked in the UI. Local storage is not a password vault. Use restricted keys, keep your browser profile private and revoke exposed keys.
 - The extension reads the current top-level web document. Internal browser pages, the Chrome Web Store, built-in PDF viewers, cross-origin frames, canvas text and closed shadow trees are outside its scope. It cannot unlock subscriber content. When extraction misses content or includes clutter, select the desired passage and reopen the player.
-- Some sites block audio element URLs. Lamplight then decodes audio in memory with Web Audio. Speed adjustments on that fallback may change pitch.
+- Some sites block audio element URLs. Cardinal then decodes audio in memory with Web Audio. Speed adjustments on that fallback may change pitch.
 
 ## Development
 
-Use Node.js 22.17 or newer. Run `npm ci`, `npx playwright install chromium`, then `npm test`. Build separately with `npm run build`. The output is an unpacked `extension` directory and a key-free `lamplight.zip`. Reload the unpacked extension in Chrome after rebuilding and refresh open article tabs.
+Use Node.js 22.17 or newer. Run `npm ci`, `npx playwright install chromium`, then `npm test`. Build separately with `npm run build`. The output is an unpacked `extension` directory and a key-free `cardinal.zip`. Reload the unpacked extension in Chrome after rebuilding and refresh open article tabs.
 
 The reader prefers semantic article markup and uses Mozilla Readability on a detached copy for less structured sites. Word highlighting uses DOM ranges and the CSS Custom Highlight API. Licenses for Mozilla Readability and the bundled Noto Sans font are included in each build.
 

@@ -1,4 +1,4 @@
-# Testing Lamplight
+# Testing Cardinal
 
 ## Run the offline suite
 
@@ -14,7 +14,7 @@ The suite type-checks the source, builds the extension and runs Playwright in a 
 
 ## Coverage
 
-- **Branding** checks the extension name, toolbar title, settings tab and decoded icon dimensions at six sizes.
+- **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes.
 - **Settings** checks masked keys, whitespace validation, provider selection, saved settings, editable preview text, reset behavior and the layout of custom voice ID fields at desktop and narrow widths.
 - **Playback** delays the final audio packet for each supported model and checks that playback and highlighting start before it arrives. A separate test starts a prefetched passage and clicks a later word while that passage is still streaming. It verifies that playback reaches the next word before the response finishes, with one request per passage. Tests also cover restrictive media policies, API errors, workspace voices and playback without an automatic switch to device speech.
 - **Reading** checks article filtering, selection boundaries, click-to-seek across inline markup, normal links, focus changes, muting, corner snapping, free placement and highlight cleanup.
@@ -23,6 +23,10 @@ The suite type-checks the source, builds the extension and runs Playwright in a 
 - **Timing** covers the opening and subsequent passage limits, Unicode offsets, repeated whitespace, long articles, alignment across audio packets and estimated word timing across silent gaps.
 
 The browser suite uses an isolated test manifest granting access to the intercepted article fixture. It checks native context menu registration and sends a simulated selection event to the registered handler. Headless Chromium does not display the native menu.
+
+## Upgrade from Lamplight
+
+We loaded the published 1.3.2 ZIP in a temporary Chromium profile, saved test keys and reading preferences, then replaced the files in the same folder with the 1.4.0 ZIP. After restarting Chromium, the extension kept its ID, stored settings, keys, volume, speed and player position. The existing **Narrate selection** menu remained registered. We also compared the permissions in both manifests and checked all six packaged icons against the approved artwork.
 
 ## Separate live checks
 

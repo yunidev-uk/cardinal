@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Lamplight",
+  "name": "Cardinal — Read Aloud & Follow Along",
+  "short_name": "Cardinal",
   "description": "Read articles aloud with ElevenLabs, Mistral or device voices. Follow the words on the page with a movable audio player.",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "minimum_chrome_version": "120",
   "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
   "host_permissions": ["https://api.elevenlabs.io/*", "https://api.mistral.ai/*"],
   "background": { "service_worker": "background.js" },
   "options_page": "settings.html",
   "action": {
-    "default_title": "Show or hide Lamplight",
+    "default_title": "Show or hide Cardinal",
     "default_icon": { "16": "icon16.png", "20": "icon20.png", "24": "icon24.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }
   },
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }

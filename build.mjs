@@ -14,7 +14,7 @@ for (const file of bundle.outputFiles) files[file.path.split(/[\\/]/).pop()] = f
 for (const name of ['manifest.json', 'settings.html', 'settings.css', 'logo.svg']) {
   files[name] = await readFile('src/' + name)
 }
-// The tiny toolbar mark has a wider stem and omits the pull chain.
+// The toolbar bird has a larger eye and simpler wing at 16 and 20 pixels.
 const small = await readFile('src/logo-small.svg')
 const manifest = JSON.parse(files['manifest.json'])
 for (const [width, filename] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
@@ -32,5 +32,5 @@ files['Noto-Sans-license.txt'] = await readFile(font + 'LICENSE')
 files['Readability-license.txt'] = await readFile('node_modules/@mozilla/readability/LICENSE.md')
 await mkdir(outdir, { recursive: true })
 for (const [name, data] of Object.entries(files)) await writeFile(outdir + '/' + name, data)
-await writeFile('lamplight.zip', zipSync(files, { level: 9 }))
-console.log('Built unpacked extension/ and lamplight.zip')
+await writeFile('cardinal.zip', zipSync(files, { level: 9 }))
+console.log('Built unpacked extension/ and cardinal.zip')

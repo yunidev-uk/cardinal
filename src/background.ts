@@ -1,6 +1,10 @@
 import { defaults, initialControls, type Setup, type Saved } from './preferences'
 import { generateSpeech } from './speech'
 
+// Chrome can restore the existing menu across an unpacked upgrade without
+// firing onInstalled. Keep its original ID so saved entries still work.
+const narrateMenuId = 'lamplight-narrate'
+
 // The page-side script only receives public reader preferences and audio.
 const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).then(async () => {
   // Older builds could save a provider with an empty key. Keep the form values
@@ -14,7 +18,7 @@ const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED
 })
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
-    id: 'lamplight-narrate', title: 'Narrate selection', contexts: ['selection'],
+    id: narrateMenuId, title: 'Narrate selection', contexts: ['selection'],
     documentUrlPatterns: ['http://*/*', 'https://*/*', 'file:///*']
   })
   await storageReady
@@ -38,8 +42,8 @@ async function launch(tab: chrome.tabs.Tab, selection?: string) {
       await chrome.scripting.executeScript({
         target, args: [selection],
         func: (text: string) => {
-          const isolated = globalThis as typeof globalThis & { lamplightSelection?: string }
-          isolated.lamplightSelection = text
+          const isolated = globalThis as typeof globalThis & { cardinalSelection?: string }
+          isolated.cardinalSelection = text
         }
       })
     }
@@ -51,7 +55,7 @@ async function launch(tab: chrome.tabs.Tab, selection?: string) {
 }
 chrome.action.onClicked.addListener(tab => { void launch(tab) })
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (tab && info.menuItemId === 'lamplight-narrate' && info.selectionText?.trim()) {
+  if (tab && info.menuItemId === narrateMenuId && info.selectionText?.trim()) {
     void launch(tab, info.selectionText)
   }
 })
@@ -80,7 +84,7 @@ async function handle(message: any) {
 
 chrome.runtime.onConnect.addListener(port => {
   const sender = port.sender
-  if (port.name !== 'lamplight-speech' || sender?.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) {
+  if (port.name !== 'cardinal-speech' || sender?.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) {
     port.disconnect()
     return
   }

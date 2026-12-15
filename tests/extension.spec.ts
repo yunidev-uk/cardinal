@@ -34,11 +34,15 @@ test.afterAll(async () => {
   expect(failures).toEqual([])
 })
 
-test('Lamplight has a correctly sized icon for every manifest entry', async () => {
+test('Cardinal branding appears in Chrome and settings with every required icon size', async () => {
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
-  expect(manifest.name).toBe('Lamplight')
-  expect(manifest.action?.default_title).toBe('Show or hide Lamplight')
-  await expect(settings).toHaveTitle('Settings · Lamplight')
+  expect(manifest.name).toBe('Cardinal — Read Aloud & Follow Along')
+  expect(manifest.short_name).toBe('Cardinal')
+  expect(manifest.action?.default_title).toBe('Show or hide Cardinal')
+  await expect(settings).toHaveTitle('Settings · Cardinal')
+  const heading = settings.getByRole('heading', { name:'Cardinal Settings' })
+  await expect(heading).toBeVisible()
+  await expect(heading.locator('img')).toHaveJSProperty('naturalWidth', 128)
   const icons = { ...manifest.icons, ...manifest.action?.default_icon } as Record<string, string>
   expect(Object.keys(icons)).toEqual(['16','20','24','32','48','128'])
   for (const [size, file] of Object.entries(icons)) {
@@ -214,7 +218,7 @@ test('editable preview plays only on request, tracks the new words and resets', 
   await page.locator('#mistral input[type=radio]').check()
   await page.locator('#mistral-key').fill('mock-key')
   const sample = page.getByRole('textbox',{name:'Preview text'})
-  const marked = () => page.evaluate(() => Array.from(CSS.highlights.get('lamplight-preview') ?? [])[0]?.toString())
+  const marked = () => page.evaluate(() => Array.from(CSS.highlights.get('cardinal-preview') ?? [])[0]?.toString())
   await expect(sample).toHaveText(muffin)
   await expect.poll(marked).toBe('muffin')
   for (const width of [390,795,1366]) {
@@ -263,7 +267,7 @@ test('custom voice IDs align with both voice pickers on desktop and narrow scree
     await picker.selectOption('')
     await expect(id).toBeFocused()
     await expect(id).toHaveCSS('border-radius','9px')
-    await expect(id).toHaveCSS('border-color','rgb(145, 135, 239)')
+    await expect(id).toHaveCSS('border-color','rgb(113, 88, 82)')
     for (const width of [1366,390]) {
       await page.setViewportSize({width,height:880})
       const [field,select] = await id.evaluate(el => [el,el.closest('.field')!.querySelector('select')!]
@@ -670,7 +674,7 @@ test('word navigation, focus preferences, and the selection-only menu action', a
   await page.goto('https://article.test/interaction')
   await worker.evaluate(async audio => {
     const state = globalThis as any
-    // update rejects if no menu item was actually registered at install.
+    // This ID must also match the menu restored by Chrome from version 1.3.2.
     await chrome.contextMenus.update('lamplight-narrate',{enabled:true})
     state.calls = []
     await chrome.storage.local.set({key:'mock',prefs:{provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'interactions',

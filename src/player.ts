@@ -39,7 +39,7 @@ export function createPlayer(o: PlayerOptions) {
   shadow.adoptedStyleSheets = [sheet]
   const rates = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
   shadow.innerHTML = `
-    <div class="panel" role="region" aria-label="Lamplight audio player">
+    <div class="panel" role="region" aria-label="Cardinal audio player">
       <div class="top">
         <div class="grip" role="button" tabindex="0" aria-label="Move player with arrow keys. Hold Control for free placement." title="Drag to a corner · Hold Ctrl to place freely"></div>
         <button id="close" aria-label="Close player" title="Close player">${icon('close',16)}</button>

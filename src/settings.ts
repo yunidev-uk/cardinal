@@ -193,13 +193,13 @@ function updateSlider(id: typeof sliders[number]) {
 }
 function paint(index: number) {
   current = index
-  CSS.highlights.delete('lamplight-preview')
+  CSS.highlights.delete('cardinal-preview')
   if (document.activeElement === sample) return
   const idleWord = article.text === defaultSample ? 1 : 0
   const range = article.range(index < 0 ? idleWord : index)
   if (highlight.checked && range) {
     sample.style.setProperty('--marker', colors[palette])
-    CSS.highlights.set('lamplight-preview', new Highlight(range))
+    CSS.highlights.set('cardinal-preview', new Highlight(range))
     if (index >= 0 && follow.checked && sample.scrollHeight > sample.clientHeight) {
       const box = sample.getBoundingClientRect(), word = range.getBoundingClientRect()
       if (word.top < box.top || word.bottom > box.bottom) {
@@ -324,7 +324,7 @@ async function init() {
   autoPause.value = prefs.autoPause
   setColor(prefs.color)
   showPlayer()
-  sample.onfocus = () => CSS.highlights.delete('lamplight-preview')
+  sample.onfocus = () => CSS.highlights.delete('cardinal-preview')
   sample.onblur = () => paint(current)
   sample.oninput = editSample
   listenToReading(sample, () => article, () => playback, () => autoPause.value as Preferences['autoPause'])

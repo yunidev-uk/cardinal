@@ -7,24 +7,24 @@
   border: 1px solid #22224b1a; user-select: none;
   box-shadow: 0 12px 30px -8px #2b25412e, 0 3px 7px -1px #2b254112;
   animation: appear .18s ease-out;
-  --accent: #6554e8;
+  --accent: #bc1233;
 }
 @keyframes appear { from { opacity:0; transform:translateY(4px) scale(.98) } }
 button, select, input { cursor: pointer; color: inherit; margin:0; font: inherit; padding: 0; border: 0; background: none; }
 button, .speed, .grip { display: flex; align-items: center; justify-content: center; border-radius: 7px; }
-button:focus-visible, select:focus-visible, input:focus-visible, .grip:focus-visible { outline: 2px solid #8277ee; outline-offset: 3px }
-button:hover, .speed:hover { background:#f3f2f9; color:var(--accent) }
+button:focus-visible, select:focus-visible, input:focus-visible, .grip:focus-visible { outline: 2px solid #715852; outline-offset: 3px }
+button:hover, .speed:hover { background:#fff0ee; color:var(--accent) }
 .top { position:relative; height:29px; display:flex; justify-content:center }
 .grip { width:calc(100% - 44px); cursor:grab; touch-action:none }
 .grip::before { content:""; height:4px; width:41px; border-radius:6px; background:#d6d6df; transition:background .15s, width .15s }
-.grip:hover::before, .grip:focus-visible::before, .grip:active::before { width:52px; background:#a6a0d4 }
+.grip:hover::before, .grip:focus-visible::before, .grip:active::before { width:52px; background:#a89c99 }
 .grip:active { cursor:grabbing }
 #close { position:absolute; right:-10px; top:5px; width:23px; height:23px; color:#858591 }
 .row { display:flex; align-items:center; gap:13px }
 #play { flex:none; height:36px; width:36px; color:white; background:var(--accent); border-radius:50%; transition:background .15s, transform .15s }
-#play:hover { background:#5140cb; transform: scale(1.05) }
+#play:hover { background:#96112e; transform: scale(1.05) }
 #play:active { transform:scale(.94) }
-#play:disabled { background:#a7a5bb; cursor:not-allowed; transform:none }
+#play:disabled { background:#aaa19e; cursor:not-allowed; transform:none }
 #play.busy svg { animation:spin .85s linear infinite }
 @keyframes spin { to { transform:rotate(360deg) } }
 input[type=range] { --fill:0%; appearance:none; flex:1; min-width:20px; height:22px; background:transparent; color:var(--accent) }

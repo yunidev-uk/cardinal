@@ -5,7 +5,7 @@ import { requestSpeech } from './chunks'
 import { createPlayer } from './player'
 import { colors, keyWarning, request, type Setup } from './preferences'
 
-const scope = globalThis as typeof globalThis & { closeLamplight?: () => void, lamplightSelection?: string }
+const scope = globalThis as typeof globalThis & { closeCardinal?: () => void, cardinalSelection?: string }
 
 async function open(narrate?: string) {
   const selection = document.getSelection()
@@ -19,7 +19,7 @@ async function open(narrate?: string) {
   let playback: Playback
   let controls = setup.controls
   const sheet = new CSSStyleSheet()
-  const name = 'lamplight-' + crypto.randomUUID()
+  const name = 'cardinal-' + crypto.randomUUID()
   const mark = new Highlight()
   CSS.highlights.set(name, mark)
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
@@ -82,7 +82,7 @@ async function open(narrate?: string) {
     playback = new Playback(article, prefs, controls, requestSpeech(prefs.revision),
       player.update, paint, player.error)
     player.block(keyWarning(prefs.provider, hasKey))
-    if (!article.words.length) player.error('No article found. Select text and reopen Lamplight.')
+    if (!article.words.length) player.error('No article found. Select text and reopen Cardinal.')
   }
   async function refresh() {
     const next = await request<Setup>({ type: 'setup' })
@@ -105,21 +105,21 @@ async function open(narrate?: string) {
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet)
     window.removeEventListener('focus', refresh)
     window.removeEventListener('pagehide', close)
-    delete scope.closeLamplight
+    delete scope.closeCardinal
   }
   configure()
   const unlisten = listenToReading(document, () => article, () => playback, () => setup.prefs.autoPause)
-  scope.closeLamplight = close
+  scope.closeCardinal = close
   window.addEventListener('focus', refresh)
   window.addEventListener('pagehide', close)
   if (narrate) toggle()
 }
 
-const intent = scope.lamplightSelection
-delete scope.lamplightSelection
+const intent = scope.cardinalSelection
+delete scope.cardinalSelection
 if (intent) {
-  scope.closeLamplight?.()
+  scope.closeCardinal?.()
   void open(intent)
 }
-else if (scope.closeLamplight) scope.closeLamplight()
+else if (scope.closeCardinal) scope.closeCardinal()
 else void open()

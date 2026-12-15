@@ -40,7 +40,7 @@ export async function* jsonEvents(response: Response) {
 
 export function requestSpeech(revision: string): Generate {
   return (text, emit, signal) => new Promise<void>((resolve, reject) => {
-    const port = chrome.runtime.connect({ name: 'lamplight-speech' })
+    const port = chrome.runtime.connect({ name: 'cardinal-speech' })
     function finish(error?: Error) {
       signal.removeEventListener('abort', stop)
       port.disconnect()
