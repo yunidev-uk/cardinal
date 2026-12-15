@@ -23,13 +23,18 @@ export function showUpdate(link: HTMLAnchorElement, tag: unknown) {
   link.querySelector('span')!.textContent = 'Cardinal ' + release.version + ' available'
 }
 
-async function badge(tag: unknown) {
+async function updateToolbar(tag: unknown) {
   const release = availableUpdate(tag)
-  if (release) await chrome.action.setBadgeBackgroundColor({ color: '#bc1233' })
-  await chrome.action.setBadgeText({ text: release ? '↑' : '' })
+  const action = chrome.runtime.getManifest().action!
+  const icons = action.default_icon!
+  // The browser controls text badge geometry. Our update icon includes its own square.
+  const path = release ? Object.fromEntries(Object.keys(icons).map(size =>
+    [size, 'cardinal-update-' + size + '.png'])) : icons
+  await chrome.action.setBadgeText({ text: '' })
+  await chrome.action.setIcon({ path })
   await chrome.action.setTitle({ title: release
     ? 'Cardinal ' + release.version + ' available · Open the player for the download link'
-    : chrome.runtime.getManifest().action!.default_title! })
+    : action.default_title! })
 }
 
 async function checkRelease() {
@@ -40,7 +45,7 @@ async function checkRelease() {
   const due = now >= releaseCheckedAt + day
   // Recreate the alarm at the original deadline after a restart or unpacked reload.
   await chrome.alarms.create(alarmName, { when: (due ? now : releaseCheckedAt) + day })
-  await badge(releaseTag)
+  await updateToolbar(releaseTag)
   if (!due) return
 
   // Reserve this check before the request. Offline and failed attempts count too.
@@ -57,7 +62,7 @@ async function checkRelease() {
     asset?.state === 'uploaded' && (asset.name === 'cardinal-' + update.version + '.zip' || asset.name === 'cardinal.zip'))
   const next = ready ? tag : null
   await storage.set({ releaseTag: next })
-  await badge(next)
+  if (next !== releaseTag) await updateToolbar(next)
 }
 
 export function watchForUpdates(storageReady: Promise<void>) {

@@ -19,6 +19,12 @@ test.beforeAll(async ({}, info) => {
   const background = await readFile(workerPath,'utf8')
   // Intercept the very first release check, before the worker starts.
   const releases = `
+    const setIcon = chrome.action.setIcon.bind(chrome.action)
+    chrome.action.setIcon = async details => {
+      const path = details.path
+      await setIcon(details)
+      self.toolbarIcon = path
+    }
     const originalFetch = self.fetch.bind(self)
     self.releases = { calls: [], body: { tag_name: 'v1.0.0', assets: [] } }
     self.fetch = async (url, options) => {
@@ -392,7 +398,12 @@ test('release tags compare numeric components and can only link to Cardinal', ()
 test('daily release check shows a working download link only for a newer packaged release', async ({},info) => {
   const day = 86400000
   const notice = settings.locator('#update')
-  const badge = () => worker.evaluate(()=>chrome.action.getBadgeText({}))
+  const toolbar = () => worker.evaluate(async () => ({
+    path: (globalThis as any).toolbarIcon, badge: await chrome.action.getBadgeText({}),
+    title: await chrome.action.getTitle({})
+  }))
+  const action = await worker.evaluate(()=>chrome.runtime.getManifest().action!)
+  const normal = {path:action.default_icon, badge:'', title:action.default_title}
   const restart = () => worker.evaluate(async () => {
     const state = globalThis as any
     await Promise.all([state.testStartup(),state.testStartup()])
@@ -417,13 +428,13 @@ test('daily release check shows a working download link only for a newer package
     credentials:'omit',referrerPolicy:'no-referrer'}])
   expect(first.alarm?.scheduledTime).toBe(first.checked+day)
   await expect(notice).toBeHidden()
-  expect(await badge()).toBe('')
+  expect(await toolbar()).toEqual(normal)
   expect(await nextDay({...release,prerelease:true})).toBe(2)
-  expect(await badge()).toBe('')
+  expect(await toolbar()).toEqual(normal)
   expect(await nextDay({...release,draft:true})).toBe(3)
-  expect(await badge()).toBe('')
+  expect(await toolbar()).toEqual(normal)
   expect(await nextDay({...release,assets:[]})).toBe(4)
-  expect(await badge()).toBe('')
+  expect(await toolbar()).toEqual(normal)
 
   // Deliver an actual alarm, then verify both surfaces without reloading settings.
   await worker.evaluate(async ({release,day})=>{
@@ -435,7 +446,9 @@ test('daily release check shows a working download link only for a newer package
   await expect(notice).toBeVisible()
   await expect(notice).toHaveAttribute('href',url)
   await expect(notice).toHaveAttribute('rel','noopener noreferrer')
-  await expect.poll(badge).toBe('↑')
+  const path = Object.fromEntries(Object.keys(action.default_icon!).map(n=>[n,'cardinal-update-'+n+'.png']))
+  const available = {path, badge:'', title:'Cardinal 9.10.0 available · Open the player for the download link'}
+  await expect.poll(toolbar).toEqual(available)
   await settings.screenshot({path:info.outputPath('update-settings.png')})
   await settings.setViewportSize({width:360,height:800})
   expect(await settings.evaluate(()=>document.documentElement.scrollWidth)).toBe(360)
@@ -459,9 +472,36 @@ test('daily release check shows a working download link only for a newer package
   await worker.evaluate(async day=>chrome.storage.local.set({releaseCheckedAt:Date.now()-day+60000}),day)
   expect(await restart()).toBe(6)
   await expect(notice).toBeVisible()
+  expect(await toolbar()).toEqual(available)
   expect(await nextDay({tag_name:'v1.0.0',assets:[{name:'cardinal.zip',state:'uploaded'}]})).toBe(7)
   await expect(notice).toBeHidden()
-  expect(await badge()).toBe('')
+  expect(await toolbar()).toEqual(normal)
+})
+
+test('update icons have a square badge and a white arrow at every toolbar scale', async () => {
+  for (const size of [16,20,24,32,48,128]) {
+    const data = await settings.evaluate(async size => {
+      const img = new Image()
+      img.src = 'cardinal-update-'+size+'.png'
+      await img.decode()
+      const ctx = new OffscreenCanvas(img.width,img.height).getContext('2d')!
+      ctx.drawImage(img,0,0)
+      return [...ctx.getImageData(0,0,img.width,img.height).data]
+    }, size)
+    expect(data.length).toBe(size*size*4)
+    const center = Math.floor(size * 12.5 / 16)
+    const pixel = (x:number,y:number) => (y*size+x)*4
+    // Sum partial alpha at the edges, including half-pixel edges at 150% scaling.
+    let width = 0, height = 0
+    for (let i=size/2; i<size; i++) {
+      width += data[pixel(i,center)+3]/255
+      height += data[pixel(center,i)+3]/255
+    }
+    expect(width).toBeCloseTo(size*7/16,1)
+    expect(height).toBeCloseTo(width,1)
+    const arrow = pixel(center,center)
+    expect(data.slice(arrow,arrow+4)).toEqual([255,255,255,255])
+  }
 })
 
 test('speed menu shows six choices, supports keys and stays clear of the player', async ({},info) => {

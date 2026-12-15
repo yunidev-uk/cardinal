@@ -16,11 +16,14 @@ for (const name of ['manifest.json', 'settings.html', 'settings.css', 'logo.svg'
 }
 // The toolbar bird has a larger eye and simpler wing at 16 and 20 pixels.
 const small = await readFile('src/logo-small.svg')
+const update = await readFile('src/logo-update.svg')
 const manifest = JSON.parse(files['manifest.json'])
 for (const [width, filename] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
   const size = Number(width)
   const artwork = size <= 20 ? small : files['logo.svg']
   files[filename] = await sharp(artwork, { density: 288 }).resize(size).png().toBuffer()
+  // Rasterize directly on the target pixel grid to keep the tiny arrow sharp.
+  files['cardinal-update-' + size + '.png'] = await sharp(update, { density: 72 * size / 16 }).png().toBuffer()
 }
 const font = 'node_modules/@fontsource-variable/noto-sans/'
 const faces = (await readFile(font + 'wght.css', 'utf8')).replaceAll('Noto Sans Variable', 'Noto Sans')
