@@ -14,7 +14,7 @@ For a new installation, follow these steps.
 
 1. Open `chrome://extensions` in Chrome 120 or later and enable **Developer mode**.
 2. Click **Load unpacked** and select the folder containing `manifest.json`. If you built from source, select `extension`.
-3. Choose a provider on the settings page and click **Save changes**. Pin Cardinal in Chrome's Extensions menu.
+3. Cardinal starts with **Device voices** and automatically matches the page language. For a cloud voice, select its provider, enter a key and click **Save changes**. Pin Cardinal in Chrome's Extensions menu.
 4. Open an article. Click Cardinal, then Play. To hear one passage immediately, select it and right-click **Narrate selection**. Chrome shows the command only when there is a selection. The toolbar also works on a selection if you want to cue it first.
 
 Enter API keys only in the extension settings. Device voices work without a key.
@@ -39,7 +39,11 @@ Voxtral supplies no word timestamps. Cardinal starts with an estimated pace of 2
 
 **Device voices** use locally installed voices exposed by Chrome. Boundary events drive highlighting when available. Other voices use approximate timing. Speed or volume changes can restart speech at the current word. If the browser exposes no local voices, install a system voice or select a cloud provider.
 
-Cloud playback and previews use provider credits. Saving a cloud provider requires a nonblank key. To remove an active key, clear the field, select another configured provider or Device voices, then save. A rejected request shows an error in the player. Cardinal never switches providers automatically.
+Cardinal verifies cloud keys with a read-only request to [ElevenLabs voices](https://elevenlabs.io/docs/api-reference/voices/search) or [Mistral models](https://docs.mistral.ai/api/endpoint/models). Restricted ElevenLabs keys need Voices read access. The check sends no text and generates no speech. It confirms authentication for that endpoint. Access to individual speech models, available credits and future key validity can still change.
+
+When you click **Save changes**, Cardinal checks the selected cloud provider and any new keys you entered. If verification fails, the error appears beside the key and the draft stays unsaved. To remove a key, clear the field, select Device voices or another configured provider, then save.
+
+Cloud playback and previews use provider credits. If a provider rejects speech access after verification, Cardinal stops playback and requires verification again. It never retries the passage using a different voice.
 
 Playback sends one passage at a time to the selected provider and prepares up to one passage ahead. ElevenLabs passages have a 360-character limit for the opening and 600 thereafter. Mistral passages have a 235-character limit. Cardinal prefers sentence boundaries.
 

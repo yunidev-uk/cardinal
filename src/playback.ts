@@ -382,7 +382,7 @@ export class Playback {
       ? local.find(v => v.voiceURI === this.prefs.device)
       : local.find(v => v.lang.toLowerCase().split('-')[0] === language) ?? local.find(v => v.default) ?? local[0]
     if (!voice && this.prefs.device) throw new Error('The selected device voice is unavailable. Choose a voice in Settings.')
-    if (!voice) throw new Error('No local voice found. Install a system voice or use ElevenLabs.')
+    if (!voice) throw new Error('No device voice found. Install a system voice or choose a provider in Settings.')
     const part = this.part
     const first = this.cue ?? Math.min(part.count - 1, Math.floor(this.seconds * part.count / part.duration))
     const offsets = this.article.words.slice(part.first, part.first + part.count).map(w => w.start - part.offset)

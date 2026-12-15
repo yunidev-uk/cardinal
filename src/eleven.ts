@@ -1,4 +1,5 @@
 import { isDialogue, type Preferences } from './preferences'
+import { AccessDenied } from './provider'
 import { jsonEvents, type Alignment, type Emit } from './chunks'
 
 const base = 'https://api.elevenlabs.io'
@@ -21,7 +22,7 @@ async function api(path: string, key: string, body?: object, signal = AbortSigna
     const status = data?.detail?.status
     if (status === 'quota_exceeded') throw new Error('You’re out of ElevenLabs credits.')
     if (status === 'voice_not_found' || response.status === 404) throw new Error('Voice unavailable. Choose a different voice in Settings.')
-    if (response.status === 401 || response.status === 403) throw new Error('Check your ElevenLabs key and its permissions.')
+    if (response.status === 401 || response.status === 403) throw new AccessDenied('Check your ElevenLabs key and its permissions.')
     if (response.status === 429) throw new Error('ElevenLabs is busy. Wait a moment and try again.')
     if (status === 'model_not_found' || response.status === 422) throw new Error('ElevenLabs rejected this voice or model. Check Settings.')
     throw new Error('ElevenLabs could not process the request (' + response.status + ').')
@@ -54,11 +55,11 @@ function turbo(text: string, prefs: Preferences, key: string, emit: Emit, signal
     const params = new URLSearchParams({ model_id: prefs.model, output_format: 'mp3_44100_128', sync_alignment: 'true' })
     const socket = new WebSocket('wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input?' + params)
     const fail = () => finish('Eleven v4 Turbo failed. Check your key, model access and connection.')
-    function finish(error?: string) {
+    function finish(error?: string | Error) {
       signal.removeEventListener('abort', fail)
       socket.onclose = socket.onmessage = socket.onerror = socket.onopen = null
       socket.close()
-      if (error) reject(new Error(error))
+      if (error) reject(typeof error === 'string' ? new Error(error) : error)
       else resolve()
     }
     signal.addEventListener('abort', fail, { once: true })
@@ -71,6 +72,9 @@ function turbo(text: string, prefs: Preferences, key: string, emit: Emit, signal
     socket.onmessage = e => {
       try {
         const data = JSON.parse(e.data)
+        if (['invalid_api_key','missing_permissions'].includes(data.detail?.status ?? data.error?.code)) {
+          return finish(new AccessDenied('Check your ElevenLabs key and its permissions.'))
+        }
         if (data.error || data.detail) return fail()
         if (data.audio || data.alignment) {
           const a = data.alignment

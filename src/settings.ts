@@ -1,4 +1,5 @@
-import { colors, defaults, readControls, isDialogue, keyWarning, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
+import { colors, defaults, readControls, isDialogue, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
+import { AccessDenied, forgetVerification, readPreferences, verifyKey, type Cloud } from './provider'
 import { icon, type Icon } from './icons'
 import { showUpdate } from './updates'
 import { listVoices } from './eleven'
@@ -22,7 +23,10 @@ const status = get('#status')
 const save = get<HTMLButtonElement>('#save')
 const sample = get('#sample')
 const defaultSample = sample.textContent
-const provider = () => get<HTMLInputElement>('input[name=provider]:checked').value as Preferences['provider']
+type Provider = Preferences['provider']
+const fields = { eleven: key, mistral: mistralKey }
+const provider = () => get<HTMLInputElement>('input[name=provider]:checked').value as Provider
+let checking: AbortController | undefined
 const sliders = ['stability', 'similarity', 'expressiveness'] as const
 let palette: Color
 let saved: Saved
@@ -46,23 +50,26 @@ function message(text: string, error = false) {
   status.classList.toggle('error', error)
 }
 function change() {
+  checking?.abort()
+  checking = undefined
   dirty = true
+  save.disabled = false
   message('Unsaved changes')
 }
-function validateKeys() {
-  const active = provider()
-  let valid = true
-  for (const [id, field] of [['eleven', key], ['mistral', mistralKey]] as const) {
-    field.required = active === id
-    const invalid = field.required && !field.value.trim()
-    field.setAttribute('aria-invalid', String(invalid))
-    const warning = get('#' + field.id + '-warning')
-    field.setCustomValidity(invalid ? warning.textContent : '')
-    warning.hidden = !invalid
-    if (invalid) valid = false
-  }
-  save.disabled = !valid
-  return valid
+
+function keyError(id: Cloud, text = '') {
+  const field = fields[id]
+  field.setAttribute('aria-invalid', String(!!text))
+  const warning = get('#' + field.id + '-warning')
+  warning.textContent = text
+  warning.hidden = !text
+}
+function revoke(id: Cloud, reason: string) {
+  saved.verifiedRevision = ''
+  chooseProvider('device')
+  showFields(id, true)
+  keyError(id, reason)
+  preview()
 }
 
 function showKey(field: HTMLInputElement, show: boolean) {
@@ -85,16 +92,17 @@ function showFields(id: string, open: boolean) {
   get('#' + id + '-fields').hidden = !open
   get('#' + id + ' .fold').setAttribute('aria-expanded', String(open))
 }
-function chooseProvider(id: string) {
+function chooseProvider(id: Provider) {
   for (const value of ['eleven', 'mistral', 'device']) {
     get<HTMLInputElement>('#' + value + ' input[type=radio]').checked = value === id
     showFields(value, value === id)
   }
 }
-for (const id of ['eleven', 'mistral', 'device']) {
+for (const id of ['eleven', 'mistral', 'device'] as const) {
   const button = get('#' + id + ' .fold')
   button.onclick = () => showFields(id, button.getAttribute('aria-expanded') !== 'true')
   get('#' + id + ' input[type=radio]').onchange = () => chooseProvider(id)
+  if (id !== 'device') fields[id].addEventListener('input', () => keyError(id))
 }
 function updateVoices(selected: string) {
   voice.replaceChildren()
@@ -237,17 +245,41 @@ function preferences(): Preferences {
   }
 }
 
+// The form is a draft. Only saved credentials can be used to generate speech.
+function previewPreferences() {
+  const draft = preferences()
+  const current = readPreferences(saved)
+  if (draft.provider === 'device') return draft
+  const secret = draft.provider === 'eleven' ? saved.key : saved.mistralKey
+  if (draft.provider === current.provider && fields[draft.provider].value.trim() === secret) return draft
+  return current
+}
+
 function preview() {
   playback?.destroy()
-  const prefs = preferences()
-  const secrets = { key: key.value.trim(), mistralKey: mistralKey.value.trim() }
-  get('.tuning').hidden = isDialogue(prefs.model)
-  const hasKey = validateKeys()
+  const prefs = previewPreferences()
+  const secrets = { key:saved.key, mistralKey:saved.mistralKey }
+  const note = get('#preview-provider')
+  const labels = { device:'Device voices', eleven:'ElevenLabs', mistral:'Mistral' }
+  const selected = provider()
+  note.hidden = selected === 'device' || (prefs.provider === selected &&
+    fields[selected].value.trim() === (selected === 'eleven' ? saved.key : saved.mistralKey))
+  note.textContent = 'Preview uses your saved ' + labels[prefs.provider] + ' settings until you save.'
+  get('.tuning').hidden = isDialogue(model.value)
   paint(-1)
   if (!player.host.isConnected) return
-  playback = new Playback(article, prefs, controls, (text, emit, signal) => generateSpeech(text, prefs, secrets, emit, signal),
-    player.update, paint, player.error)
-  player.block(keyWarning(prefs.provider, hasKey) || (article.words.length ? '' : 'Enter text to preview.'))
+  playback = new Playback(article, prefs, controls, async (text, emit, signal) => {
+    try {
+      await generateSpeech(text, prefs, secrets, emit, signal)
+    } catch (error) {
+      if (error instanceof AccessDenied && !signal.aborted && prefs.provider !== 'device') {
+        void forgetVerification(prefs.revision)
+        revoke(prefs.provider, error.message)
+      }
+      throw error
+    }
+  }, player.update, paint, player.error)
+  player.block(article.words.length ? '' : 'Enter text to preview.')
 }
 function editSample() {
   article = extractArticle(undefined, sample)
@@ -263,7 +295,7 @@ function showPlayer() {
     onMove: () => {},
     onControls: (next, commit) => {
       controls = next
-      if (commit || provider() !== 'device') playback.setControls(next)
+      if (commit || previewPreferences().provider !== 'device') playback.setControls(next)
     },
     onToggle: () => playback.toggle(),
     onSeek: value => playback.seek(value),
@@ -275,10 +307,10 @@ function showPlayer() {
       get('#reopen').hidden = false
     },
     onSettings: () => {
-      showFields(provider(), true)
-      if (provider() === 'device') local.focus()
-      else if (provider() === 'mistral') (mistralKey.value ? mistralVoice : mistralKey).focus()
-      else if (!key.value) key.focus()
+      const active = provider()
+      showFields(active, true)
+      if (active === 'device') local.focus()
+      else if (active === 'mistral') mistralVoice.focus()
       else voice.focus()
     }
   })
@@ -303,14 +335,24 @@ async function init() {
   const update = get<HTMLAnchorElement>('#update')
   chrome.storage.local.onChanged.addListener(changes => {
     if (changes.releaseTag) showUpdate(update, changes.releaseTag.newValue)
+    if (!changes.prefs && changes.verifiedRevision?.newValue === '' && saved?.prefs &&
+        saved.verifiedRevision === changes.verifiedRevision.oldValue && saved.verifiedRevision !== '') {
+      const current = readPreferences(saved)
+      if (current.provider !== 'device') revoke(current.provider, 'Check this key and speech access, then save again.')
+    }
   })
-  saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','voiceName','mistralChoice','controls','releaseTag'])
+  saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','verifiedRevision','voiceName','mistralChoice','controls','releaseTag'])
   showUpdate(update, saved.releaseTag)
-  const prefs = { ...defaults, ...(saved.prefs ?? saved.draft) }
+  const prefs = readPreferences(saved)
   controls = readControls(saved.controls)
-  chooseProvider(prefs.provider)
   key.value = saved.key ?? ''
   mistralKey.value = saved.mistralKey ?? ''
+  chooseProvider(prefs.provider)
+  const oldProvider = saved.prefs?.provider
+  if (prefs.provider === 'device' && (oldProvider === 'eleven' || oldProvider === 'mistral') && fields[oldProvider].value.trim()) {
+    showFields(oldProvider, true)
+    keyError(oldProvider, 'Check this key and speech access, then save again.')
+  }
   if (saved.mistralChoice?.id === prefs.mistralVoice) workspace = [saved.mistralChoice]
   updateMistralVoices(prefs.mistralVoice)
   if (saved.voiceName && !available.some(([id]) => id === prefs.voice)) {
@@ -330,6 +372,7 @@ async function init() {
   autoPause.value = prefs.autoPause
   setColor(prefs.color)
   showPlayer()
+  get('.columns').inert = false
   sample.onfocus = () => CSS.highlights.delete('cardinal-preview')
   sample.onblur = () => paint(current)
   sample.oninput = editSample
@@ -344,7 +387,7 @@ async function init() {
 }
 
 save.onclick = async () => {
-  if (!validateKeys()) return
+  if (checking || save.disabled) return
   const prefs = preferences()
   if (prefs.provider === 'eleven' && !/^[\w-]{4,80}$/.test(prefs.voice)) {
     message('Enter a valid voice ID.', true)
@@ -352,20 +395,50 @@ save.onclick = async () => {
     custom.focus()
     return
   }
-  const secret = key.value.trim()
+  const keys = { eleven: key.value.trim(), mistral: mistralKey.value.trim() }
   if (prefs.provider === 'mistral' && !/^[\w-]{3,100}$/.test(prefs.mistralVoice)) {
     message('Enter a valid Mistral voice ID.', true)
     showFields('mistral', true)
     mistralCustom.focus()
     return
   }
+  for (const id of ['eleven', 'mistral'] as const) {
+    const stored = id === 'eleven' ? saved.key : saved.mistralKey
+    // Also check a new key entered in an expanded, inactive provider panel.
+    if (prefs.provider !== id && (!keys[id] || keys[id] === stored)) continue
+    const attempt = checking = new AbortController()
+    save.disabled = true
+    keyError(id)
+    message('Checking API key…')
+    try {
+      await verifyKey(id, keys[id], attempt.signal)
+      if (attempt.signal.aborted) return
+    } catch (error) {
+      if (attempt.signal.aborted) return
+      if (error instanceof AccessDenied && saved.prefs?.provider === id && keys[id] === stored) {
+        void forgetVerification(saved.prefs.revision)
+        saved.verifiedRevision = ''
+        preview()
+      }
+      showFields(id, true)
+      keyError(id, (error as Error).message)
+      message('Changes not saved', true)
+      fields[id].focus()
+      return
+    } finally {
+      if (checking === attempt) {
+        checking = undefined
+        save.disabled = false
+      }
+    }
+  }
   const old = saved.prefs ?? defaults
-  if (!old.revision || saved.key !== secret || saved.mistralKey !== mistralKey.value.trim() ||
+  if (!old.revision || saved.key !== keys.eleven || saved.mistralKey !== keys.mistral ||
       old.mistralVoice !== prefs.mistralVoice || old.expressiveness !== prefs.expressiveness || prefs.provider !== old.provider ||
       prefs.voice !== old.voice || prefs.model !== old.model || prefs.stability !== old.stability ||
       prefs.similarity !== old.similarity || prefs.device !== old.device) prefs.revision = crypto.randomUUID()
   const next = {
-    prefs, key: secret, mistralKey: mistralKey.value.trim(),
+    prefs, key: keys.eleven, mistralKey: keys.mistral, verifiedRevision: prefs.provider === 'device' ? '' : prefs.revision,
     voiceName: voice.value ? voice.selectedOptions[0].textContent : '',
     mistralChoice: workspace.find(v => v.id === mistralVoice.value) ?? null
   }
@@ -375,6 +448,8 @@ save.onclick = async () => {
     saved = next
     maskKeys()
     dirty = false
+    save.disabled = true
+    preview()
     message('Changes saved')
   } catch { message('Could not save your settings.', true) }
 }

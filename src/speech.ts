@@ -1,4 +1,5 @@
 import { synthesize } from './eleven'
+import { AccessDenied } from './provider'
 import { jsonEvents, type Emit } from './chunks'
 import type { Preferences, Saved } from './preferences'
 
@@ -21,7 +22,7 @@ export async function generateSpeech(text: string, prefs: Preferences, secrets: 
   } catch {
     throw new Error('Could not reach Mistral. Check your connection and try again.')
   }
-  if ([401,403].includes(response.status)) throw new Error('Check your Mistral API key and speech access.')
+  if ([401,403].includes(response.status)) throw new AccessDenied('Check your Mistral API key and speech access.')
   if (response.status === 429) throw new Error('Mistral rate limit reached. Wait a moment and try again.')
   if (!response.ok) throw new Error('Mistral could not generate speech (' + response.status + '). Check the voice ID.')
   let audio = false, done = false

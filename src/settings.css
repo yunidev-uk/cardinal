@@ -72,6 +72,7 @@ input[type=range]::-webkit-slider-thumb { appearance:none; width:14px; height:14
 .section-title { margin-bottom:14px }
 .section-title h2 { margin:0 }
 .reset { height:24px; margin-right:-6px; color:#737584 }
+#preview-provider { margin:-4px 0 12px; color:var(--sub); font-size:12.5px }
 .stage { border-radius:16px; padding:18px 0 calc(var(--player-height,121px) + 56px); position:relative; border:1px solid #ebddcd; overflow:hidden; background-color:#fff6e8; background-image:radial-gradient(#ead8c4 .85px,transparent 1px); background-size:16px 16px; background-position:0 0 }
 #sample {
   margin:auto; width:min(92%,408px); padding:6px 10px; border-radius:10px;

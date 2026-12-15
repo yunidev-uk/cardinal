@@ -1,22 +1,14 @@
 import { defaults, readControls, type Setup, type Saved } from './preferences'
 import { generateSpeech } from './speech'
 import { watchForUpdates } from './updates'
+import { AccessDenied, forgetVerification, readPreferences } from './provider'
 
 // Chrome can restore the existing menu across an unpacked upgrade without
 // firing onInstalled. Keep its original ID so saved entries still work.
 const narrateMenuId = 'lamplight-narrate'
 
 // The page-side script only receives public reader preferences and audio.
-const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).then(async () => {
-  // Older builds could save a provider with an empty key. Keep the form values
-  // as a draft, without activating a provider on the user's behalf.
-  const { prefs, key, mistralKey } = await chrome.storage.local.get<Saved>(['prefs', 'key', 'mistralKey'])
-  if (prefs && ((prefs.provider === 'eleven' && !key?.trim()) ||
-                (prefs.provider === 'mistral' && !mistralKey?.trim()))) {
-    await chrome.storage.local.set({ draft: prefs })
-    await chrome.storage.local.remove('prefs')
-  }
-})
+const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 watchForUpdates(storageReady)
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
@@ -67,12 +59,12 @@ async function handle(message: any) {
   const storage = chrome.storage.local
   switch (message.type) {
     case 'setup': {
-      const { prefs, draft, key, mistralKey, controls, position, releaseTag } = await storage.get<Saved>(
-        ['prefs', 'draft', 'key', 'mistralKey', 'controls', 'position', 'releaseTag'])
+      const saved = await storage.get<Saved>(
+        ['prefs', 'draft', 'key', 'mistralKey', 'verifiedRevision', 'controls', 'position', 'releaseTag'])
       return {
-        prefs: { ...defaults, ...(prefs ?? draft) }, hasKey: Boolean(prefs && (prefs.provider === 'mistral' ? mistralKey : key)?.trim()),
-        controls: readControls(controls), position, releaseTag
-      } as Setup
+        prefs: readPreferences(saved), controls: readControls(saved.controls),
+        position: saved.position, releaseTag: saved.releaseTag
+      } satisfies Setup
     }
     case 'controls':
       return storage.set({ controls: message.controls })
@@ -100,18 +92,23 @@ chrome.runtime.onConnect.addListener(port => {
     port.onMessage.removeListener(speak)
     try {
       await storageReady
-      const { key, prefs, mistralKey } = await chrome.storage.local.get<Saved>(['key', 'prefs', 'mistralKey'])
-      if (!prefs || prefs.revision !== message.revision || prefs.provider === 'device') {
+      const saved = await chrome.storage.local.get<Saved>(
+        ['key', 'prefs', 'mistralKey', 'verifiedRevision'])
+      const prefs = readPreferences(saved)
+      if (prefs.revision !== message.revision || prefs.provider === 'device') {
         throw new Error('Voice settings changed. Reopen the player.')
       }
       if (typeof message.text !== 'string' || !message.text.trim() || message.text.length > 1500) {
         throw new Error('Unable to read this passage.')
       }
       if (cancel.signal.aborted) return
-      await generateSpeech(message.text, { ...defaults, ...prefs }, { key, mistralKey }, clip => post({ clip }), cancel.signal)
+      await generateSpeech(message.text, prefs, saved, clip => post({ clip }), cancel.signal)
       post({ done: true })
     } catch (error) {
-      post({ error: error instanceof Error ? error.message : 'Speech generation failed.' })
+      if (error instanceof AccessDenied) {
+        await forgetVerification(message.revision)
+        post({ error: 'Voice access changed. Open Settings to verify this provider.' })
+      } else post({ error: error instanceof Error ? error.message : 'Speech generation failed.' })
     }
   }
   port.onMessage.addListener(speak)

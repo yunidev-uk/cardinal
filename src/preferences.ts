@@ -16,10 +16,6 @@ export const models = [
 export function isDialogue(model: string) {
   return model === 'eleven_v4' || model === 'eleven_v4_turbo' || model === 'eleven_v3'
 }
-export function keyWarning(provider: Preferences['provider'], hasKey: boolean) {
-  if (provider === 'device' || hasKey) return ''
-  return 'Enter your ' + (provider === 'mistral' ? 'Mistral' : 'ElevenLabs') + ' API key to play.'
-}
 export const colors = {
   Yellow: '#ffe382', Mint: '#97ebc7', Sky: '#a2d8ff', Lavender: '#c9bdff', Rose: '#ffb9cf'
 }
@@ -40,7 +36,7 @@ export type Preferences = {
   revision: string
 }
 export const defaults: Preferences = {
-  provider: 'eleven', voice: voices[0][0], model: 'eleven_v4_turbo',
+  provider: 'device', voice: voices[0][0], model: 'eleven_v4_turbo',
   mistralVoice: 'gb_jane_neutral', expressiveness: 2,
   stability: 0.5, similarity: 0.75, device: '', color: 'Yellow',
   follow: true, highlight: true, autoPause: 'off', revision: ''
@@ -58,11 +54,11 @@ export function readControls(saved?: Controls): Controls {
 }
 export type Position = { x: number, y: number, free: boolean }
 export type Setup = {
-  prefs: Preferences, hasKey: boolean, controls: Controls, position?: Position, releaseTag?: string | null
+  prefs: Preferences, controls: Controls, position?: Position, releaseTag?: string | null
 }
 export type WorkspaceVoice = { id: string, name: string, professional: boolean }
 export type Saved = {
-  prefs?: Preferences, draft?: Preferences, key?: string, mistralKey?: string, controls?: Controls,
+  prefs?: Preferences, draft?: Preferences, key?: string, mistralKey?: string, verifiedRevision?: string, controls?: Controls,
   position?: Position, voiceName?: string, mistralChoice?: WorkspaceVoice | null, releaseTag?: string | null
 }
 

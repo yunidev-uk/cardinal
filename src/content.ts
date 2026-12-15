@@ -3,7 +3,7 @@ import { listenToReading } from './interaction'
 import { Playback } from './playback'
 import { requestSpeech } from './chunks'
 import { createPlayer } from './player'
-import { colors, keyWarning, request, type Setup } from './preferences'
+import { colors, request, type Setup } from './preferences'
 
 const scope = globalThis as typeof globalThis & { closeCardinal?: () => void, cardinalSelection?: string }
 
@@ -68,7 +68,6 @@ async function open(narrate?: string) {
         configure()
       }
       if (!article.words.length) return
-      if (keyWarning(setup.prefs.provider, setup.hasKey)) return
       // The browser's selection paint otherwise covers the current-word color.
       if (selected && selection?.rangeCount && selection.toString() === selected.toString()) {
         selection.removeAllRanges()
@@ -79,16 +78,15 @@ async function open(narrate?: string) {
   function configure() {
     playback?.destroy()
     sheet.replaceSync('::highlight(' + name + ') {background-color:' + colors[setup.prefs.color] + '; color:#181824;}')
-    const { prefs, hasKey } = setup
+    const { prefs } = setup
     playback = new Playback(article, prefs, controls, requestSpeech(prefs.revision),
       player.update, paint, player.error)
-    player.block(keyWarning(prefs.provider, hasKey))
-    if (!article.words.length) player.error('No article found. Select text and reopen Cardinal.')
+    player.error(article.words.length ? '' : 'No article found. Select text and reopen Cardinal.')
   }
   async function refresh() {
     const next = await request<Setup>({ type: 'setup' })
     if (closed) return
-    const changedVoice = setup.prefs.revision !== next.prefs.revision || setup.hasKey !== next.hasKey
+    const changedVoice = setup.prefs.revision !== next.prefs.revision || setup.prefs.provider !== next.prefs.provider
     setup = next
     player.setRelease(next.releaseTag)
     if (changedVoice) {

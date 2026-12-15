@@ -37,6 +37,8 @@ test.beforeAll(async ({}, info) => {
     args:['--disable-extensions-except=' + dir, '--load-extension=' + dir]
   })
   context.on('weberror', err => failures.push(err.error().message))
+  await context.route('https://api.elevenlabs.io/v2/voices?page_size=1', r => r.fulfill({ json:{voices:[]} }))
+  await context.route('https://api.mistral.ai/v1/models', r => r.fulfill({ json:{data:[]} }))
   worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')
   app = worker.url().replace(/background.js$/, '')
   settings = await context.newPage()
@@ -70,6 +72,160 @@ test('Cardinal branding appears in Chrome and settings with every required icon 
   }
 })
 
+async function useCloud(page:Page, id:string, secret:string) {
+  await page.waitForSelector('#local option',{state:'attached'})
+  await page.locator('#'+id+' input[type=radio]').check()
+  const field = page.locator(id === 'mistral' ? '#mistral-key' : '#key')
+  if (!await field.isVisible()) await page.locator('#'+id+' .fold').click()
+  if (await field.inputValue() !== secret) await field.fill(secret)
+  if (await page.locator('#save').isEnabled()) {
+    await page.locator('#save').click()
+    await expect(page.locator('#status')).toHaveText('Changes saved')
+  }
+}
+
+test('a fresh article speaks with a device voice before settings have been saved', async ({},info) => {
+  const page = await context.newPage()
+  await page.route('https://article.test/**',r=>r.fulfill({ contentType:'text/html',body:fixture }))
+  await page.goto('https://article.test/fresh')
+  const spoken = () => worker.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({url})
+    const [result] = await chrome.scripting.executeScript({target:{tabId:tab.id!},func:()=>{
+      const state = globalThis as any
+      if (!state.localUtterances) {
+        state.localUtterances = []
+        state.SpeechSynthesisUtterance = class { constructor(public text:string) {} }
+        state.speechSynthesis.getVoices = () => [{localService:true,voiceURI:'machine',lang:'en-US'}]
+        state.speechSynthesis.speak = (utterance:any) => {
+          state.localUtterances.push(utterance.voice.voiceURI)
+          utterance.onstart()
+        }
+      }
+      return state.localUtterances
+    }})
+    return result.result
+  },page.url())
+  expect(await spoken()).toEqual([])
+  await inject(page)
+  await page.waitForTimeout(250)
+  await page.screenshot({path:info.outputPath('fresh.png')})
+  await click(page,'Play')
+  await expect.poll(spoken).toEqual(['machine'])
+  await click(page,'Close player')
+  await page.close()
+})
+
+test('only Save verifies the draft key and a stale or rejected check cannot change the active voice', async ({},info) => {
+  const page = await context.newPage()
+  const requests:string[] = []
+  let release!: () => void
+  const pending = new Promise<void>(resolve=>{release = resolve})
+  await page.route('https://api.elevenlabs.io/**', async route=>{
+    const req = route.request()
+    expect(req.method()).toBe('GET')
+    expect(req.postData()).toBeNull()
+    expect(req.url()).toBe('https://api.elevenlabs.io/v2/voices?page_size=1')
+    const key = req.headers()['xi-api-key']
+    requests.push(key)
+    if (key === 'old') await pending
+    if (key === 'offline') return route.abort()
+    if (key === 'denied') return route.fulfill({status:401,json:{detail:{status:'invalid_api_key'}}})
+    return route.fulfill({json:{voices:[]}})
+  })
+  await page.route('https://api.mistral.ai/**', async route=>{
+    const req = route.request()
+    expect(req.method()).toBe('GET')
+    expect(req.url()).toBe('https://api.mistral.ai/v1/models')
+    expect(req.postData()).toBeNull()
+    requests.push(req.headers().authorization)
+    return route.fulfill({status:403,json:{}})
+  })
+  await page.goto(app+'settings.html')
+  await page.waitForSelector('#local option',{state:'attached'})
+  const key = page.locator('#key')
+  const save = page.locator('#save')
+  const stored = () => worker.evaluate(()=>chrome.storage.local.get(['key','mistralKey','prefs']))
+  await page.locator('#eleven input[type=radio]').check()
+  await expect(page.locator('#preview-provider')).toContainText('Device voices')
+  await expect(page.getByRole('button',{name:/verify/i})).toHaveCount(0)
+  await key.fill('   ')
+  await save.click()
+  await expect(page.locator('#key-warning')).toContainText('Enter an API key')
+  await key.fill('denied')
+  expect(requests).toEqual([])
+  await save.click()
+  await expect(page.locator('#key-warning')).toContainText('rejected')
+  await expect(key).toBeFocused()
+  await expect(key).toHaveAttribute('aria-invalid','true')
+  await expect(key).toHaveCSS('border-color','rgb(205, 67, 83)')
+  expect(await stored()).toEqual({})
+  await page.screenshot({path:info.outputPath('verification.png')})
+  await key.fill('offline')
+  await save.click()
+  await expect(page.locator('#key-warning')).toContainText('Could not reach')
+  await key.fill('old')
+  await save.click()
+  await expect.poll(()=>requests.length).toBe(3)
+  await expect(save).toBeDisabled()
+  await key.fill('replacement')
+  release()
+  await expect(save).toBeEnabled()
+  expect(await stored()).toEqual({})
+  await save.click()
+  await expect(page.locator('#status')).toHaveText('Changes saved')
+  await expect(page.locator('#preview-provider')).toBeHidden()
+  const valid = await stored()
+  expect(valid).toMatchObject({key:'replacement',prefs:{provider:'eleven'}})
+  await page.locator('#mistral input[type=radio]').check()
+  await page.locator('#mistral-key').fill('bad')
+  await expect(page.locator('#preview-provider')).toContainText('ElevenLabs')
+  expect(requests).toEqual(['denied','offline','old','replacement'])
+  await save.click()
+  await expect(page.locator('#mistral-key-warning')).toContainText('rejected')
+  expect(requests).toEqual(['denied','offline','old','replacement','Bearer bad'])
+  expect(await stored()).toEqual(valid)
+  await page.reload()
+  await expect(page.locator('#eleven input[type=radio]')).toBeChecked()
+  await page.close()
+  await worker.evaluate(()=>chrome.storage.local.remove(['key','mistralKey','prefs','verifiedRevision']))
+})
+
+test('opening saved settings makes no API check and revoked speech access deactivates the provider', async () => {
+  const page = await context.newPage()
+  await worker.evaluate(()=>chrome.storage.local.set({
+    prefs:{provider:'mistral',revision:'legacy'},mistralKey:'existing'
+  }))
+  let checks = 0
+  await page.route('https://api.mistral.ai/v1/models',route=>{
+    checks++
+    expect(route.request().headers().authorization).toBe('Bearer existing')
+    return route.fulfill({json:{data:[]}})
+  })
+  await page.route('https://api.mistral.ai/v1/audio/speech',r=>r.fulfill({status:401,json:{}}))
+  await page.goto(app+'settings.html')
+  await expect(page.locator('#mistral input[type=radio]')).toBeChecked()
+  await page.reload()
+  await expect(page.locator('#mistral input[type=radio]')).toBeChecked()
+  expect(checks).toBe(0)
+  await click(page,'Play')
+  await expect(page.locator('#mistral-key-warning')).toBeVisible()
+  await expect(page.locator('#device input')).toBeChecked()
+  await expect.poll(()=>worker.evaluate(async ()=>(await chrome.storage.local.get('verifiedRevision')).verifiedRevision)).toBe('')
+  await page.reload()
+  await expect(page.locator('#mistral-key-warning')).toBeVisible()
+  await expect(page.locator('#device input')).toBeChecked()
+  expect(checks).toBe(0)
+  await worker.evaluate(async ()=>{
+    await chrome.storage.local.remove(['prefs','mistralKey','verifiedRevision'])
+    await chrome.storage.local.set({draft:{provider:'eleven',revision:'draft'},key:'   '})
+  })
+  await page.reload()
+  await page.waitForSelector('#local option',{state:'attached'})
+  await expect(page.locator('#device input')).toBeChecked()
+  await page.close()
+  await worker.evaluate(()=>chrome.storage.local.remove(['draft','key']))
+})
+
 test('settings preview, masking, accordion and saved values', async ({}, info) => {
   await settings.waitForTimeout(300)
   await settings.screenshot({path:info.outputPath('settings.png'),fullPage:true})
@@ -88,28 +244,21 @@ test('settings preview, masking, accordion and saved values', async ({}, info) =
   await expect(settings.locator('.tuning')).toBeHidden()
   const save = settings.locator('#save')
   await expect(save).toBeDisabled()
-  await expect(key).toHaveAttribute('aria-invalid','true')
-  await expect(settings.locator('#key-warning')).toBeVisible()
-  await expect(key).toHaveCSS('border-color','rgb(205, 67, 83)')
+  const device = settings.locator('#device input[type=radio]')
+  await expect(device).toBeChecked()
+  await expect(settings.locator('#local')).toHaveValue('')
+  await expect(settings.locator('.key-warning:visible')).toHaveCount(0)
   await expect(settings.locator('#auto-pause')).toHaveValue('off')
   await settings.locator('#auto-pause').selectOption('hidden')
   await expect(key).toHaveAttribute('type','password')
   await settings.locator('#mistral input[type=radio]').check()
-  await expect(settings.locator('#mistral-key')).toHaveAttribute('aria-invalid','true')
-  await expect(settings.locator('#mistral-key-warning')).toBeVisible()
-  await expect(save).toBeDisabled()
-  await settings.locator('#mistral-key').fill('   ')
-  await expect(save).toBeDisabled()
   await settings.locator('#mistral-key').fill('mock-mistral')
-  await expect(save).toBeEnabled()
-  await expect(settings.locator('#mistral-key-warning')).toBeHidden()
   await settings.locator('#mistral-eye').click()
   await expect(settings.locator('#mistral-key')).toHaveAttribute('type','text')
-  await settings.locator('#eleven input[type=radio]').check()
+  await save.click()
+  await expect(settings.locator('#status')).toHaveText('Changes saved')
   await expect(settings.locator('#mistral-key')).toHaveAttribute('type','password')
-  await expect(save).toBeDisabled()
-  await key.fill('   ')
-  await expect(save).toBeDisabled()
+  await settings.locator('#eleven input[type=radio]').check()
   await key.fill('test-key')
   await expect(save).toBeEnabled()
   await expect(settings.locator('#key-warning')).toBeHidden()
@@ -131,19 +280,18 @@ test('settings preview, masking, accordion and saved values', async ({}, info) =
   await expect(settings.locator('#auto-pause')).toHaveValue('hidden')
   await expect(settings.locator('[title=Sky]')).toHaveAttribute('aria-pressed','true')
   await key.fill('')
-  await expect(save).toBeDisabled()
+  await save.click()
   await expect(settings.locator('#key-warning')).toBeVisible()
   expect(await worker.evaluate(async ()=>(await chrome.storage.local.get('key')).key)).toBe('test-key')
   await settings.locator('#mistral input[type=radio]').check()
   await save.click()
   await expect(settings.locator('#status')).toHaveText('Changes saved')
   await settings.locator('#mistral-key').fill('')
-  await expect(save).toBeDisabled()
+  await save.click()
   await expect(settings.locator('#mistral-key-warning')).toBeVisible()
   expect(await worker.evaluate(async ()=>(await chrome.storage.local.get('mistralKey')).mistralKey)).toBe('mock-mistral')
-  await settings.locator('#mistral-key').fill('mock-mistral')
-  await save.click()
-  await expect(settings.locator('#status')).toHaveText('Changes saved')
+  await settings.reload()
+  await expect(settings.locator('#mistral input[type=radio]')).toBeChecked()
 })
 
 function tone() {
@@ -174,21 +322,21 @@ test('a provider error stops the preview without using local speech', async () =
     state.localCalls=0
     window.speechSynthesis.speak=()=>{state.localCalls++}
   })
-  await preview.route('https://api.elevenlabs.io/**',route=>route.fulfill({
+  await preview.route('https://api.elevenlabs.io/v1/**',route=>route.fulfill({
     status:401,json:{detail:{status:'invalid_api_key'}}
   }))
-  await preview.route('https://api.mistral.ai/**',route=>route.fulfill({status:403,json:{}}))
+  await preview.route('https://api.mistral.ai/v1/audio/speech',route=>route.fulfill({status:403,json:{}}))
   await preview.goto(app+'settings.html')
-  await preview.locator('#eleven input[type=radio]').check()
-  await preview.locator('#key').fill('bad-key')
+  await useCloud(preview,'eleven','revoked-key')
   await preview.locator('#model').selectOption('eleven_v4')
   await preview.waitForTimeout(300)
   await click(preview,'Play')
-  await expect.poll(()=>locate(preview,'Check your ElevenLabs key and its permissions.').then(()=>true,()=>false)).toBe(true)
-  await preview.locator('#mistral input[type=radio]').check()
-  await preview.locator('#mistral-key').fill('bad-key')
+  await expect(preview.locator('#key-warning')).toHaveText('Check your ElevenLabs key and its permissions.')
+  await expect(preview.locator('#device input')).toBeChecked()
+  await useCloud(preview,'mistral','revoked-key')
   await click(preview,'Play')
-  await expect.poll(()=>locate(preview,'Check your Mistral API key and speech access.').then(()=>true,()=>false)).toBe(true)
+  await expect(preview.locator('#mistral-key-warning')).toHaveText('Check your Mistral API key and speech access.')
+  await expect(preview.locator('#device input')).toBeChecked()
   expect(await preview.evaluate(()=>(globalThis as any).localCalls)).toBe(0)
   await preview.close()
 })
@@ -373,13 +521,12 @@ const muffin = 'Morning muffin output met scheduled quality benchmarks across ev
 test('editable preview plays only on request, tracks the new words and resets', async ({}, info) => {
   const page = await context.newPage()
   const requests: string[] = []
-  await page.route('https://api.mistral.ai/**', route => {
+  await page.route('https://api.mistral.ai/v1/audio/speech', route => {
     requests.push(route.request().postDataJSON().input)
     return route.fulfill({ json:{ audio_data:tone() } })
   })
   await page.goto(app + 'settings.html')
-  await page.locator('#mistral input[type=radio]').check()
-  await page.locator('#mistral-key').fill('mock-key')
+  await useCloud(page,'mistral','mock-key')
   const sample = page.getByRole('textbox',{name:'Preview text'})
   const marked = () => page.evaluate(() => Array.from(CSS.highlights.get('cardinal-preview') ?? [])[0]?.toString())
   await expect(sample).toHaveText(muffin)
@@ -423,8 +570,7 @@ test('custom voice IDs align with both voice pickers on desktop and narrow scree
   await page.emulateMedia({reducedMotion:'reduce'})
   await page.goto(app + 'settings.html')
   for (const [provider,prefix] of [['eleven',''], ['mistral','mistral-']]) {
-    await page.locator('#' + provider + ' input[type=radio]').check()
-    await page.locator('#' + prefix + 'key').fill('mock-key')
+    await useCloud(page,provider,'mock-key')
     const picker = page.locator('#' + prefix + 'voice')
     const id = page.locator('#' + prefix + 'custom')
     await picker.selectOption('')
@@ -472,8 +618,7 @@ test('Mistral professional presets and paginated workspace voices use streaming 
     return route.fulfill({json:{audio_data:tone()}})
   })
   await page.goto(app + 'settings.html')
-  await page.locator('#mistral input[type=radio]').check()
-  await page.locator('#mistral-key').fill('mock-workspace')
+  await useCloud(page,'mistral','mock-workspace')
   const voice = page.locator('#mistral-voice')
   await expect(voice.locator('optgroup[label="Professional"] option')).toHaveCount(36)
   await voice.selectOption('voice_3150')
@@ -503,7 +648,7 @@ for (const model of ['eleven_v4', 'eleven_v4_turbo', 'eleven_v3', 'eleven_multil
       const state = globalThis as any
       state.streamRequest = undefined
       await chrome.storage.local.set({
-        key:'fake-eleven',mistralKey:'fake-mistral',prefs:{provider:mistral?'mistral':'eleven',
+        key:'fake-eleven',mistralKey:'fake-mistral',verifiedRevision:model,prefs:{provider:mistral?'mistral':'eleven',
         model,voice:'testVoice',mistralVoice:'gb_jane_neutral',revision:model,follow:false}
       })
       const packet = (text:string) => {
@@ -606,7 +751,7 @@ test('an in-flight ElevenLabs prefetch plays and seeks by word before its last p
   await worker.evaluate(async audio => {
     const state = globalThis as any
     state.calls = []
-    await chrome.storage.local.set({key:'mock',controls:{rate:1,volume:0.2},prefs:{
+    await chrome.storage.local.set({key:'mock',verifiedRevision:'partial',controls:{rate:1,volume:0.2},prefs:{
       provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'partial',follow:false,highlight:true
     }})
     state.fetch = async (_url:string, init:RequestInit) => {
@@ -702,7 +847,7 @@ test('isolated reader uses timestamps, filters UI, seeks, remembers drag positio
     const state = globalThis as any
     state.calls = []
     const {prefs} = await chrome.storage.local.get<any>('prefs')
-    await chrome.storage.local.set({key:'test-key',prefs:{...prefs,provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'test'}})
+    await chrome.storage.local.set({key:'test-key',verifiedRevision:'test',prefs:{...prefs,provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'test'}})
     state.fetch = async (url:string, init:RequestInit) => {
       const {text} = JSON.parse(init.body as string)
       state.calls.push({text,url,header:new Headers(init.headers).get('xi-api-key')})
@@ -794,7 +939,7 @@ test('Mistral uses a separate key and decodes the same selection audio when medi
     const state = globalThis as any
     state.calls = []
     const {prefs} = await chrome.storage.local.get<any>('prefs')
-    await chrome.storage.local.set({key:'test-key',mistralKey:'mock-mistral',prefs:{...prefs,provider:'mistral',
+    await chrome.storage.local.set({key:'test-key',mistralKey:'mock-mistral',verifiedRevision:'m-test',prefs:{...prefs,provider:'mistral',
       mistralVoice:'gb_jane_neutral',expressiveness:2,revision:'m-test'}})
     state.fetch = async (url:string, init:RequestInit) => {
       state.calls.push({url,params:JSON.parse(init.body as string),token:new Headers(init.headers).get('authorization')})
@@ -840,7 +985,7 @@ test('word navigation, focus preferences, and the selection-only menu action', a
     // This ID must also match the menu restored by Chrome from version 1.3.2.
     await chrome.contextMenus.update('lamplight-narrate',{enabled:true})
     state.calls = []
-    await chrome.storage.local.set({key:'mock',prefs:{provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'interactions',
+    await chrome.storage.local.set({key:'mock',verifiedRevision:'interactions',prefs:{provider:'eleven',model:'eleven_multilingual_v2',voice:'testVoice',revision:'interactions',
       autoPause:'off',follow:false,highlight:true}})
     state.fetch = async (_url:string, init:RequestInit) => {
       const {text} = JSON.parse(init.body as string)
