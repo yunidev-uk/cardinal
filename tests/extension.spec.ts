@@ -61,7 +61,15 @@ test('Cardinal branding appears in Chrome and settings with every required icon 
   await expect(heading.locator('img')).toHaveJSProperty('naturalWidth', 128)
   const icons = { ...manifest.icons, ...manifest.action?.default_icon } as Record<string, string>
   expect(Object.keys(icons)).toEqual(['16','20','24','32','48','128'])
+  // Brave retains Lamplight's cached tab icon when the image URL is reused.
+  const favicons = [app + 'cardinal-16.png', app + 'cardinal-32.png']
+  expect(await settings.locator('link[rel="icon"]').evaluateAll(links =>
+    links.map(link => (link as HTMLLinkElement).href))).toEqual(favicons)
+  await expect.poll(() => settings.evaluate(async urls =>
+    urls.includes((await chrome.tabs.getCurrent())?.favIconUrl ?? ''), favicons)).toBe(true)
   for (const [size, file] of Object.entries(icons)) {
+    expect(file).toBe('cardinal-' + size + '.png')
+    if (manifest.icons?.[Number(size)]) expect(manifest.icons[Number(size)]).toBe(file)
     const dimensions = await settings.evaluate(async file => {
       const img = new Image()
       img.src = file

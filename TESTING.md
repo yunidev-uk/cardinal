@@ -14,7 +14,7 @@ The suite type-checks the source, builds the extension and runs Playwright in a 
 
 ## Coverage
 
-- **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes.
+- **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes. It also checks the favicon URL that Chromium reports for the settings tab.
 - **Updates** uses simulated GitHub responses and a real browser alarm. It checks the 24-hour limit across startup events and failed checks, numeric version ordering, ZIP availability, the toolbar badge and the release links in settings and the player.
 - **Speed and pitch** measures a 440 Hz tone at 0.75× and 2.00× during streaming, cached playback and the Web Audio fallback. It also checks pitch, duration and stereo alignment at all six speeds, the checked menu item, keyboard controls, positioning and saved speeds.
 - **Settings** checks the default device voice, masked keys, whitespace validation, read-only provider verification, rejected keys, connection failures, stale responses, saved settings, editable preview text, reset behavior and the layout of custom voice ID fields at desktop and narrow widths.
@@ -29,6 +29,8 @@ The browser suite uses an isolated test manifest granting access to the intercep
 ## Upgrade from Lamplight
 
 We loaded the published 1.3.2 ZIP in a temporary Chromium profile, saved test keys and reading preferences, then replaced the files in the same folder with the 1.4.0 ZIP. After restarting Chromium, the extension kept its ID, stored settings, keys, volume, speed and player position. The existing **Narrate selection** menu remained registered. We also compared the permissions in both manifests and checked all six packaged icons against the approved artwork.
+
+In a temporary Brave profile, we reproduced a cached Lamplight favicon after replacing 1.3.2 with 1.4.3 in the same folder. Both versions used the same icon URLs. After upgrading to 1.4.4, Brave cached the cardinal artwork under the new filenames and kept it across a restart.
 
 ## Separate live checks
 
