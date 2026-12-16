@@ -27,26 +27,36 @@ export function segmentWords(text: string, lang: string): Word[] {
 // Smaller opening request reduces the delay before playback. Prefer sentence
 // boundaries, then word boundaries, without breaking a surrogate pair.
 export function splitArticle(text: string, words: Word[], lang: string, short: boolean): Part[] {
-  const sentences = Array.from(segmenter(lang, 'sentence').segment(text), s => s.index + s.segment.length)
+  const sentences = Array.from(
+    segmenter(lang, 'sentence').segment(text),
+    s => s.index + s.segment.trimEnd().length
+  )
   const parts: Part[] = []
   let start = 0,
     first = 0,
     boundary = 0
   while (start < text.length && first < words.length) {
-    const limit = short ? 235 : start ? 600 : 360
+    const limit = short ? 235 : parts.length ? 600 : 360
     const stop = Math.min(start + limit, text.length)
     let end = start
     while (boundary < sentences.length && sentences[boundary] <= stop) end = sentences[boundary++]
-    if (end < stop && end - start < limit * 0.32) {
+    if (end <= start) {
       end = stop
-      const space = text.slice(start, end).search(/\s+\S*$/u)
-      if (space > limit * 0.45) end = start + space
-      else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--
+      if (stop < text.length && !/\s/u.test(text[stop])) {
+        const space = text.slice(start, stop).search(/\s+\S*$/u)
+        if (space > 0) end = start + space
+      }
     }
     let next = first
-    while (next < words.length && words[next].start < end) next++
-    if (next > first) {
-      const count = next - first
+    while (next < words.length && words[next].end <= end) next++
+    let count = next - first
+    const crossing = words[next]
+    if (crossing && crossing.start < end) {
+      if (crossing.start > start) end = crossing.start
+      else count++
+    }
+    if (/[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--
+    if (count) {
       parts.push({
         text: text.slice(start, end).trimEnd(),
         offset: start,
@@ -80,7 +90,7 @@ export function wordTimes(part: Part, words: Word[], alignment: Alignment, parti
   }
   const starts: number[] = []
   for (let j = part.first; j < part.first + part.count; j++) {
-    const time = times[words[j].start - part.offset]
+    const time = times[Math.max(0, words[j].start - part.offset)]
     if (!Number.isFinite(time)) {
       if (partial) break
       throw new Error('ElevenLabs returned incomplete word timings.')
@@ -118,9 +128,10 @@ export function indexAt(values: number[], time: number) {
 
 // Before the complete recording arrives, use the passage's estimated duration.
 function distribute(part: Part, words: Word[], at: (fraction: number) => number) {
-  const weights = words
-    .slice(part.first, part.first + part.count)
-    .map(w => 1.8 + Math.pow(w.end - w.start, 0.85))
+  const weights = words.slice(part.first, part.first + part.count).map(w => {
+    const length = Math.min(w.end, part.offset + part.text.length) - Math.max(w.start, part.offset)
+    return 1.8 + Math.pow(length, 0.85)
+  })
   const total = weights.reduce((n, weight) => n + weight, 0)
   let cursor = 0
   return weights.map(weight => {

@@ -476,7 +476,7 @@ export class Playback {
       this.cue ?? Math.min(part.count - 1, Math.floor((this.seconds * part.count) / part.duration))
     const offsets = this.article.words
       .slice(part.first, part.first + part.count)
-      .map(w => w.start - part.offset)
+      .map(w => Math.max(0, w.start - part.offset))
     const offset = first === 0 ? 0 : offsets[first]
     const utterance = (this.utterance = new SpeechSynthesisUtterance(part.text.slice(offset)))
     utterance.voice = voice

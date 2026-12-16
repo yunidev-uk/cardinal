@@ -52,6 +52,73 @@ test('both chunk sizes cover a long article in order and preserve word offsets',
   }
 })
 
+test('a short opening stays separate when the next sentence needs a fresh passage', () => {
+  for (const short of [true, false]) {
+    const limit = short ? 235 : 360
+    const opening = 'Look. Listen!'
+    const sentence = 'This ' + 'word '.repeat(limit / 5 - 2) + 'ends.'
+    const text = opening + ' ' + sentence + '\n\nNext.'
+    const parts = splitArticle(text, segmentWords(text, 'en'), 'en', short)
+    expect(parts.map(p => p.text)).toEqual(
+      short ? [opening, sentence, 'Next.'] : [opening, sentence + '\n\nNext.']
+    )
+  }
+})
+
+test('an oversized sentence breaks at an early space before a long word', () => {
+  const word = 'a'.repeat(235)
+  const text = 'Read ' + word + ' aloud.'
+  const parts = splitArticle(text, segmentWords(text, 'en'), 'en', true)
+  expect(parts.map(p => p.text)).toEqual(['Read', word, 'aloud.'])
+})
+
+test('a decorative heading does not use up the shorter opening request', () => {
+  const text = '🌊!\n\n' + 'word '.repeat(90) + 'ends.'
+  const parts = splitArticle(text, segmentWords(text, 'en'), 'en', false)
+  expect(parts[0].text.length).toBeLessThanOrEqual(360)
+  expect(parts.map(p => p.count)).toEqual([72, 19])
+})
+
+test('a sentence without spaces splits between segmented words', () => {
+  const text = '東京'.repeat(140) + '。'
+  const words = segmentWords(text, 'ja')
+  const parts = splitArticle(text, words, 'ja', true)
+  expect(parts.map(p => p.text).join('')).toBe(text)
+  expect(parts[0].text.length).toBe(234)
+  expect(parts[1].offset).toBe(words[parts[1].first].start)
+})
+
+function characterAlignment(text: string) {
+  const characters = Array.from(text)
+  return {
+    characters,
+    character_start_times_seconds: characters.map((_, i) => i),
+    character_end_times_seconds: characters.map((_, i) => i + 1),
+  }
+}
+
+test('forced splits preserve every fragment and its timing for a long final word', () => {
+  const text = '𐐀'.repeat(320)
+  const words = segmentWords(text, 'en')
+  const parts = splitArticle(text, words, 'en', true)
+  expect(parts.map(p => p.text.length)).toEqual([234, 234, 172])
+  expect(parts.map(p => p.text).join('')).toBe(text)
+  for (const part of parts) {
+    expect(part.first).toBe(0)
+    expect(part.count).toBe(1)
+    expect(wordTimes(part, words, characterAlignment(part.text))).toEqual([0])
+  }
+})
+
+test('a continued word shares its last passage with the following words', () => {
+  const text = 'x'.repeat(300) + ' and more.'
+  const words = segmentWords(text, 'en')
+  const parts = splitArticle(text, words, 'en', true)
+  expect(parts.map(p => p.text)).toEqual(['x'.repeat(235), 'x'.repeat(65) + ' and more.'])
+  expect(parts[1]).toMatchObject({ first: 0, count: 3, offset: 235 })
+  expect(wordTimes(parts[1], words, characterAlignment(parts[1].text))).toEqual([0, 66, 70])
+})
+
 test('raw alignments map Unicode scalar values and repeated whitespace into DOM offsets', () => {
   const text = '🌊 Blue\n\nwater flows.'
   const words = segmentWords(text, 'en')
