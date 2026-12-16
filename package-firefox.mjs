@@ -20,9 +20,15 @@ assert.match(version, /^\d+\.\d+\.\d+(?:\.\d+)?$/)
 // signature on install. web-ext may reformat the manifest when submitting it.
 assert.ok(signed['META-INF/mozilla.rsa']?.length, 'Expected a Mozilla-signed XPI')
 assert.deepEqual(JSON.parse(Buffer.from(signed['manifest.json'])), manifest)
-assert.deepEqual(Object.keys(signed).filter(name => !name.startsWith('META-INF/')).sort(), Object.keys(built).sort())
+assert.deepEqual(
+  Object.keys(signed)
+    .filter(name => !name.startsWith('META-INF/'))
+    .sort(),
+  Object.keys(built).sort()
+)
 for (const [name, data] of Object.entries(built)) {
-  if (name !== 'manifest.json') assert.ok(Buffer.from(data).equals(signed[name]), 'Unexpected XPI contents in ' + name)
+  if (name !== 'manifest.json')
+    assert.ok(Buffer.from(data).equals(signed[name]), 'Unexpected XPI contents in ' + name)
 }
 
 // Pin the download to a tag so a cached feed always resolves to its exact XPI.
@@ -31,7 +37,7 @@ const update = {
   version,
   update_link: releases + '/download/v' + version + '/' + filename,
   update_hash: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
-  applications: { gecko: { strict_min_version } }
+  applications: { gecko: { strict_min_version } },
 }
 const feed = { addons: { [id]: { updates: [update] } } }
 await writeFile(filename, bytes)

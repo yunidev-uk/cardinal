@@ -9,9 +9,9 @@ export async function cloudConsent(action: 'request' | 'contains', speech: boole
   if (!FIREFOX) return
   const permissions = {
     permissions: [],
-    data_collection: speech ? ['authenticationInfo', 'websiteContent'] : ['authenticationInfo']
+    data_collection: speech ? ['authenticationInfo', 'websiteContent'] : ['authenticationInfo'],
   }
-  if (!await chrome.permissions[action](permissions)) {
+  if (!(await chrome.permissions[action](permissions))) {
     throw new Error('Allow data sharing in Firefox to use cloud voices, or choose Device voices in Settings.')
   }
 }
@@ -34,8 +34,11 @@ export async function verifyKey(provider: Cloud, key: string, cancel?: AbortSign
   try {
     response = await fetch(url, {
       headers: eleven ? { 'xi-api-key': key } : { Authorization: 'Bearer ' + key },
-      redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-      signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout,
     })
   } catch {
     throw new Error('Could not reach ' + name + '. Check your connection and try again.')

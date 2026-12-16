@@ -10,7 +10,13 @@ npx playwright install chromium
 npm test
 ```
 
-The suite type-checks the source, builds the extension and runs Playwright in a temporary Chromium profile. It uses a local article fixture, synthetic audio and simulated provider responses. No API key is needed.
+The suite runs `npm run check`, builds the extension and runs Playwright in a temporary Chromium profile. It uses a local article fixture, synthetic audio and simulated provider responses. No API key is needed.
+
+## Lint and format
+
+Run `npm run check` to check types, lint with Oxlint and verify formatting with Prettier without changing files. Run `npm run lint:fix` to apply safe lint fixes and `npm run format` to format the repo. For individual checks, use `npm run typecheck`, `npm run lint` or `npm run format:check`.
+
+In VS Code, install the recommended workspace extensions for lint diagnostics and formatting on save.
 
 ## Test Firefox
 

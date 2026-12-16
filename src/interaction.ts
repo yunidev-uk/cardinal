@@ -17,15 +17,33 @@ export function listenToReading(
     if (mode() === 'blur' || (mode() === 'hidden' && document.hidden)) player().pause()
   }
   window.addEventListener('blur', leave, { signal })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) leave() }, { signal })
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) leave()
+    },
+    { signal }
+  )
   const click = (event: Event) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted) return
     clearTimeout(pending)
-    if (event.defaultPrevented || event.button || event.detail !== 1 ||
-        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-    if (!(event.target instanceof Element) || event.target.closest(
-      'a,button,summary,form,label,[contenteditable],[onclick],[role=link],[role=button],[role=tab],[role=menuitem]'
-    )) return
+    if (
+      event.defaultPrevented ||
+      event.button ||
+      event.detail !== 1 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    )
+      return
+    if (
+      !(event.target instanceof Element) ||
+      event.target.closest(
+        'a,button,summary,form,label,[contenteditable],[onclick],[role=link],[role=button],[role=tab],[role=menuitem]'
+      )
+    )
+      return
     if (!document.getSelection()?.isCollapsed) return
     const source = article()
     const index = source.wordAt(event.clientX, event.clientY)
@@ -36,5 +54,8 @@ export function listenToReading(
     }, 215)
   }
   root.addEventListener('click', click, { signal })
-  return () => { clearTimeout(pending); events.abort() }
+  return () => {
+    clearTimeout(pending)
+    events.abort()
+  }
 }

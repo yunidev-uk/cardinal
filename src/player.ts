@@ -42,19 +42,19 @@ export function createPlayer(o: PlayerOptions) {
     <div class="panel" role="region" aria-label="Cardinal audio player">
       <div class="top">
         <div class="grip" role="button" tabindex="0" aria-label="Move player with arrow keys. Hold Control for free placement." title="Drag to a corner · Hold Ctrl to place freely"></div>
-        <button id="close" aria-label="Close player" title="Close player">${icon('close',16)}</button>
+        <button id="close" aria-label="Close player" title="Close player">${icon('close', 16)}</button>
       </div>
       <div class="row">
-        <button id="play" aria-label="Play" title="Play">${icon('play',18)}</button>
+        <button id="play" aria-label="Play" title="Play">${icon('play', 18)}</button>
         <input aria-label="Seek" id="seek" type="range" min="0" max="10000" value="0">
         <span class="time"><span id="current">0:00</span> / <span id="total">0:00</span></span>
       </div>
       <div class="row bottom">
         <button class="speed" title="Playback speed" popovertarget="rates" aria-haspopup="menu" aria-expanded="false">
-          <span></span>${icon('down',14)}
+          <span></span>${icon('down', 14)}
         </button>
         <div id="rates" popover="auto" role="menu" aria-label="Playback speed">
-          ${speeds.map(n => `<button role="menuitemradio" tabindex="-1">${speed(n)}${icon('check',13)}</button>`).join('')}
+          ${speeds.map(n => `<button role="menuitemradio" tabindex="-1">${speed(n)}${icon('check', 13)}</button>`).join('')}
         </div>
         <button id="mute"></button>
         <input aria-label="Volume" id="volume" title="Volume" type="range" min="0" max="100">
@@ -62,16 +62,21 @@ export function createPlayer(o: PlayerOptions) {
       </div>
       <p role="status" id="error"></p>
       <a id="update" hidden target="_blank" rel="noopener noreferrer" title="View this release on GitHub">
-        <span></span>Download${icon('arrow',13)}
+        <span></span>Download${icon('arrow', 13)}
       </a>
     </div>`
   container.append(host)
   const get = <T extends HTMLElement = HTMLElement>(q: string) => shadow.querySelector<T>(q)!
-  const play = get<HTMLButtonElement>('#play'), mute = get('#mute'), grip = get('.grip')
-  const seek = get<HTMLInputElement>('#seek'), volume = get<HTMLInputElement>('#volume')
-  const speedButton = get<HTMLButtonElement>('.speed'), menu = get('#rates')
+  const play = get<HTMLButtonElement>('#play'),
+    mute = get('#mute'),
+    grip = get('.grip')
+  const seek = get<HTMLInputElement>('#seek'),
+    volume = get<HTMLInputElement>('#volume')
+  const speedButton = get<HTMLButtonElement>('.speed'),
+    menu = get('#rates')
   const choices = Array.from(menu.querySelectorAll('button'))
-  const time = get('#current'), total = get('#total')
+  const time = get('#current'),
+    total = get('#total')
   function button(el: HTMLElement, label: string, name: Icon) {
     if (el.title === label) return
     el.title = label
@@ -81,9 +86,10 @@ export function createPlayer(o: PlayerOptions) {
 
   let state = { ...o.controls }
   let remembered = state.volume || 0.85
-  let duration = 0, seeking = false
+  let duration = 0,
+    seeking = false
   function fill(input: HTMLInputElement) {
-    input.style.setProperty('--fill', input.valueAsNumber / Number(input.max) * 100 + '%')
+    input.style.setProperty('--fill', (input.valueAsNumber / Number(input.max)) * 100 + '%')
   }
   function drawSpeed() {
     get('.speed span').textContent = speed(state.rate)
@@ -109,7 +115,7 @@ export function createPlayer(o: PlayerOptions) {
     get('.time').title = p.estimated ? 'Estimated reading time' : 'Reading time'
     if (!seeking) {
       time.textContent = clock(p.current)
-      seek.value = String(duration ? Math.round(p.current / duration * 10000) : 0)
+      seek.value = String(duration ? Math.round((p.current / duration) * 10000) : 0)
       seek.setAttribute('aria-valuetext', clock(p.current) + ' of ' + clock(duration))
       fill(seek)
     }
@@ -117,7 +123,9 @@ export function createPlayer(o: PlayerOptions) {
 
   drawSpeed()
   drawControls()
-  play.onclick = e => { if (e.isTrusted) o.onToggle() }
+  play.onclick = e => {
+    if (e.isTrusted) o.onToggle()
+  }
   mute.onclick = () => {
     state = { ...state, volume: state.volume ? 0 : remembered }
     drawControls()
@@ -133,17 +141,22 @@ export function createPlayer(o: PlayerOptions) {
   function placeMenu() {
     if (!menu.matches(':popover-open')) return
     const box = host.getBoundingClientRect()
-    const above = box.top - 8, below = innerHeight - box.bottom - 8
+    const above = box.top - 8,
+      below = innerHeight - box.bottom - 8
     const up = above >= menu.scrollHeight + 2 || above >= below
     menu.style.maxHeight = Math.max(0, up ? above : below) + 'px'
     menu.style.top = up ? 'auto' : box.bottom + 4 + 'px'
     menu.style.bottom = up ? innerHeight - box.top + 4 + 'px' : 'auto'
-    menu.style.left = clamp(speedButton.getBoundingClientRect().right - menu.offsetWidth, 4,
-      document.documentElement.clientWidth - menu.offsetWidth - 4) + 'px'
+    menu.style.left =
+      clamp(
+        speedButton.getBoundingClientRect().right - menu.offsetWidth,
+        4,
+        document.documentElement.clientWidth - menu.offsetWidth - 4
+      ) + 'px'
   }
   function closeMenu() {
     menu.hidePopover()
-    speedButton.focus({preventScroll:true})
+    speedButton.focus({ preventScroll: true })
   }
   menu.onbeforetoggle = event => {
     const opening = event.newState === 'open'
@@ -185,7 +198,7 @@ export function createPlayer(o: PlayerOptions) {
     }
     const i = choices.indexOf(event.target as HTMLButtonElement)
     const n = choices.length
-    const target = { ArrowDown:(i+1)%n, ArrowUp:(i+n-1)%n, Home:0, End:n-1 }[event.key]
+    const target = { ArrowDown: (i + 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[event.key]
     if (target !== undefined) {
       event.preventDefault()
       choices[target].focus()
@@ -196,14 +209,16 @@ export function createPlayer(o: PlayerOptions) {
   })
   seek.oninput = () => {
     seeking = true
-    time.textContent = clock(duration * seek.valueAsNumber / 10000)
+    time.textContent = clock((duration * seek.valueAsNumber) / 10000)
     fill(seek)
   }
   seek.onchange = () => {
     seeking = false
     o.onSeek(seek.valueAsNumber / 10000)
   }
-  seek.onpointercancel = () => { seeking = false }
+  seek.onpointercancel = () => {
+    seeking = false
+  }
   get('#close').onclick = o.onClose
   get('#gear').onclick = o.onSettings
   shadow.addEventListener('keydown', e => {
@@ -219,9 +234,10 @@ export function createPlayer(o: PlayerOptions) {
   shadow.addEventListener('click', e => e.stopPropagation())
 
   let pos: Position = o.position ?? { x: 1, y: 1, free: false }
-  let drag: { id: number, x: number, y: number, free: boolean, events: AbortController } | null = null
+  let drag: { id: number; x: number; y: number; free: boolean; events: AbortController } | null = null
   let frame = 0
-  let left = 0, top = 0
+  let left = 0,
+    top = 0
   function bounds() {
     const x = Math.max(0, (preview ? container.clientWidth : innerWidth) - host.offsetWidth)
     const y = Math.max(0, (preview ? container.clientHeight : innerHeight) - host.offsetHeight)
@@ -239,21 +255,22 @@ export function createPlayer(o: PlayerOptions) {
     if (drag) return
     const { x, y } = bounds()
     const margin = pos.free ? 0 : preview ? 12 : 24
-    const tx = clamp(pos.x * x, Math.min(margin, x/2), Math.max(x-margin, x/2))
-    const ty = clamp(pos.y * y, Math.min(margin, y/2), Math.max(y-margin, y/2))
-    const dx = left - tx, dy = top - ty
+    const tx = clamp(pos.x * x, Math.min(margin, x / 2), Math.max(x - margin, x / 2))
+    const ty = clamp(pos.y * y, Math.min(margin, y / 2), Math.max(y - margin, y / 2))
+    const dx = left - tx,
+      dy = top - ty
     const distance = Math.max(Math.abs(dx), Math.abs(dy))
     cancelAnimationFrame(frame)
     if (!animate || distance < 1) return move(tx, ty)
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const overshoot = reduced ? 0 : Math.min(.09, (preview ? 6 : 14) / distance)
+    const overshoot = reduced ? 0 : Math.min(0.09, (preview ? 6 : 14) / distance)
     const duration = reduced ? 135 : 540
     const start = performance.now()
     function tick(now: number) {
       const t = clamp((now - start) / duration)
       if (t >= 1) return move(tx, ty)
-      const approach = clamp(t / (reduced ? 1 : .6))
-      const settle = clamp((t - .6) / .4)
+      const approach = clamp(t / (reduced ? 1 : 0.6))
+      const settle = clamp((t - 0.6) / 0.4)
       const remaining = (1 + 3 * approach) * (1 - approach) ** 3
       const bounce = overshoot * (1 - settle) ** 2 * (1 + 2 * settle)
       const progress = (1 + overshoot) * remaining - bounce
@@ -265,8 +282,9 @@ export function createPlayer(o: PlayerOptions) {
   function savePosition(free: boolean) {
     const { x, y } = bounds()
     pos = {
-      x: free ? clamp(left / (x || 1)) : Number(left > x/2),
-      y: free ? clamp(top / (y || 1)) : Number(top > y/2), free
+      x: free ? clamp(left / (x || 1)) : Number(left > x / 2),
+      y: free ? clamp(top / (y || 1)) : Number(top > y / 2),
+      free,
     }
     place(!free)
     o.onMove(pos)
@@ -295,11 +313,21 @@ export function createPlayer(o: PlayerOptions) {
     // A site can intercept pointerup or steal capture. Only listen globally
     // for the duration of this drag and finish it at most once.
     const options = { signal: events.signal, capture: true }
-    window.addEventListener('pointerup', up => {
-      if (up.pointerId === drag?.id) drop(up.ctrlKey || up.metaKey)
-    }, options)
+    window.addEventListener(
+      'pointerup',
+      up => {
+        if (up.pointerId === drag?.id) drop(up.ctrlKey || up.metaKey)
+      },
+      options
+    )
     window.addEventListener('blur', () => drop(), { signal: events.signal })
-    document.addEventListener('visibilitychange', () => { if (document.hidden) drop() }, options)
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) drop()
+      },
+      options
+    )
   }
   grip.onpointermove = e => {
     if (drag?.id !== e.pointerId) return
@@ -308,7 +336,9 @@ export function createPlayer(o: PlayerOptions) {
     const { x, y } = bounds()
     move(clamp(e.clientX - drag.x, 0, x), clamp(e.clientY - drag.y, 0, y))
   }
-  grip.onlostpointercapture = grip.onpointercancel = e => { if (e.pointerId === drag?.id) drop() }
+  grip.onlostpointercapture = grip.onpointercancel = e => {
+    if (e.pointerId === drag?.id) drop()
+  }
   grip.onkeydown = e => {
     if (drag || !e.key.startsWith('Arrow')) return
     e.preventDefault()
@@ -320,7 +350,11 @@ export function createPlayer(o: PlayerOptions) {
       move(clamp(left + dx * 12, 0, x), clamp(top + dy * 12, 0, y))
       savePosition(true)
     } else {
-      pos = { x: dx ? Number(dx > 0) : Number(left > x/2), y: dy ? Number(dy > 0) : Number(top > y/2), free }
+      pos = {
+        x: dx ? Number(dx > 0) : Number(left > x / 2),
+        y: dy ? Number(dy > 0) : Number(top > y / 2),
+        free,
+      }
       place(true)
       o.onMove(pos)
     }
@@ -332,15 +366,21 @@ export function createPlayer(o: PlayerOptions) {
   else window.addEventListener('resize', resize)
   place()
   return {
-    host, update,
+    host,
+    update,
     setRelease: (tag?: string | null) => showUpdate(get<HTMLAnchorElement>('#update'), tag),
     block: (message: string) => {
       play.disabled = Boolean(message)
       play.title = message || play.getAttribute('aria-label') || 'Play'
       get('#error').textContent = preview ? '' : message
     },
-    error: (message: string) => { get('#error').textContent = message },
-    reset: () => { pos = o.position ?? { x:1, y:1, free:false }; place(true) },
+    error: (message: string) => {
+      get('#error').textContent = message
+    },
+    reset: () => {
+      pos = o.position ?? { x: 1, y: 1, free: false }
+      place(true)
+    },
     remove() {
       if (menu.matches(':popover-open')) menu.hidePopover()
       clearDrag()
@@ -348,6 +388,6 @@ export function createPlayer(o: PlayerOptions) {
       observer.disconnect()
       window.removeEventListener('resize', resize)
       host.remove()
-    }
+    },
   }
 }

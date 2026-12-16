@@ -1,13 +1,20 @@
 import type { Alignment } from './chunks'
 
-export type Word = { start: number, end: number }
+export type Word = { start: number; end: number }
 export type Part = {
-  text: string, offset: number, first: number, count: number, duration: number
+  text: string
+  offset: number
+  first: number
+  count: number
+  duration: number
 }
 
 function segmenter(lang: string, granularity: 'sentence' | 'word') {
-  try { return new Intl.Segmenter(lang, { granularity }) }
-  catch { return new Intl.Segmenter(undefined, { granularity }) }
+  try {
+    return new Intl.Segmenter(lang, { granularity })
+  } catch {
+    return new Intl.Segmenter(undefined, { granularity })
+  }
 }
 export function segmentWords(text: string, lang: string): Word[] {
   const words: Word[] = []
@@ -22,9 +29,11 @@ export function segmentWords(text: string, lang: string): Word[] {
 export function splitArticle(text: string, words: Word[], lang: string, short: boolean): Part[] {
   const sentences = Array.from(segmenter(lang, 'sentence').segment(text), s => s.index + s.segment.length)
   const parts: Part[] = []
-  let start = 0, first = 0, boundary = 0
+  let start = 0,
+    first = 0,
+    boundary = 0
   while (start < text.length && first < words.length) {
-    const limit = short ? 235 : (start ? 600 : 360)
+    const limit = short ? 235 : start ? 600 : 360
     const stop = Math.min(start + limit, text.length)
     let end = start
     while (boundary < sentences.length && sentences[boundary] <= stop) end = sentences[boundary++]
@@ -38,7 +47,13 @@ export function splitArticle(text: string, words: Word[], lang: string, short: b
     while (next < words.length && words[next].start < end) next++
     if (next > first) {
       const count = next - first
-      parts.push({ text: text.slice(start, end).trimEnd(), offset: start, first, count, duration: count / 2.65 })
+      parts.push({
+        text: text.slice(start, end).trimEnd(),
+        offset: start,
+        first,
+        count,
+        duration: count / 2.65,
+      })
     }
     first = next
     start = end
@@ -84,14 +99,15 @@ export function appendAlignment(target: Alignment, chunk: Alignment) {
   }
   // Some transports restart each chunk at zero, others continue the clock.
   const previous = target.character_end_times_seconds.at(-1) ?? 0
-  const offset = starts[0] + .001 < (target.character_start_times_seconds.at(-1) ?? 0) ? previous : 0
+  const offset = starts[0] + 0.001 < (target.character_start_times_seconds.at(-1) ?? 0) ? previous : 0
   target.characters.push(...chunk.characters)
   target.character_start_times_seconds.push(...starts.map(t => t + offset))
   target.character_end_times_seconds.push(...ends.map(t => t + offset))
 }
 
 export function indexAt(values: number[], time: number) {
-  let lo = 0, hi = values.length
+  let lo = 0,
+    hi = values.length
   while (lo + 1 < hi) {
     const mid = (lo + hi) >> 1
     if (values[mid] <= time) lo = mid
@@ -102,7 +118,8 @@ export function indexAt(values: number[], time: number) {
 
 // Before the complete recording arrives, use the passage's estimated duration.
 function distribute(part: Part, words: Word[], at: (fraction: number) => number) {
-  const weights = words.slice(part.first, part.first + part.count)
+  const weights = words
+    .slice(part.first, part.first + part.count)
     .map(w => 1.8 + Math.pow(w.end - w.start, 0.85))
   const total = weights.reduce((n, weight) => n + weight, 0)
   let cursor = 0
@@ -132,7 +149,11 @@ export function estimateTimes(part: Part, words: Word[], audio: AudioBuffer): nu
   }
   const voiced: number[] = []
   for (let i = 0; i < energy.length; i++) {
-    if (energy[i] >= peak * 0.0007) voiced.push(i * frame / audio.sampleRate)
+    if (energy[i] >= peak * 0.0007) voiced.push((i * frame) / audio.sampleRate)
   }
-  return distribute(part, words, fraction => voiced[Math.floor(voiced.length * fraction)] ?? audio.duration * fraction)
+  return distribute(
+    part,
+    words,
+    fraction => voiced[Math.floor(voiced.length * fraction)] ?? audio.duration * fraction
+  )
 }

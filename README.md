@@ -36,3 +36,7 @@ Cardinal checks daily for updates and shows a toolbar badge when one is availabl
 - Click any word in the article to jump to it.
 - Move the player and adjust playback speed and volume.
 - Pause automatically when you switch tabs or windows.
+
+## Development
+
+Run `npm ci` to install dependencies. Use `npm run format` to format files and `npm run check` to verify types, lint and formatting. See the [testing guide](TESTING.md) for editor setup and browser tests.

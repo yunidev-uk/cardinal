@@ -20,20 +20,25 @@ for (const [width, filename] of Object.entries({ ...manifest.icons, ...manifest.
   const artwork = size <= 20 ? small : files['logo.svg']
   files[filename] = await sharp(artwork, { density: 288 }).resize(size).png().toBuffer()
   // Rasterize directly on the target pixel grid to keep the tiny arrow sharp.
-  files['cardinal-update-' + size + '.png'] = await sharp(update, { density: 72 * size / 16 }).png().toBuffer()
+  files['cardinal-update-' + size + '.png'] = await sharp(update, { density: (72 * size) / 16 })
+    .png()
+    .toBuffer()
 }
 const font = 'node_modules/@fontsource-variable/noto-sans/'
 const faces = (await readFile(font + 'wght.css', 'utf8')).replaceAll('Noto Sans Variable', 'Noto Sans')
 for (const [, name] of faces.matchAll(/url\(\.\/files\/([\w-]+\.woff2)\)/g)) {
   files[name] = await readFile(font + 'files/' + name)
 }
-files['settings.css'] = Buffer.concat([Buffer.from(faces.replaceAll('./files/', '') + '\n'), files['settings.css']])
+files['settings.css'] = Buffer.concat([
+  Buffer.from(faces.replaceAll('./files/', '') + '\n'),
+  files['settings.css'],
+])
 files['LICENSE.txt'] = await readFile('LICENSE')
 files['Noto-Sans-license.txt'] = await readFile(font + 'LICENSE')
 files['Readability-license.txt'] = await readFile('node_modules/@mozilla/readability/LICENSE.md')
 
 function firefoxManifest() {
-  const { minimum_chrome_version, options_page, background, ...shared } = manifest
+  const { minimum_chrome_version: _chromeVersion, options_page, background, ...shared } = manifest
   return {
     ...shared,
     // Firefox handles scheduled checks and installs signed updates itself.
@@ -48,10 +53,10 @@ function firefoxManifest() {
         strict_min_version: '153.0',
         data_collection_permissions: {
           required: ['none'],
-          optional: ['authenticationInfo', 'websiteContent']
-        }
-      }
-    }
+          optional: ['authenticationInfo', 'websiteContent'],
+        },
+      },
+    },
   }
 }
 
@@ -60,14 +65,21 @@ for (const firefox of [false, true]) {
   const outdir = 'extension' + suffix
   const bundle = await build({
     entryPoints: ['src/background.ts', 'src/settings.ts', 'src/content.ts'],
-    bundle: true, outdir, format: 'iife', target: firefox ? 'firefox153' : 'chrome120', write: false,
+    bundle: true,
+    outdir,
+    format: 'iife',
+    target: firefox ? 'firefox153' : 'chrome120',
+    write: false,
     // Firefox exposes the promise-based WebExtension APIs under browser.*.
     define: { FIREFOX: String(firefox), chrome: firefox ? 'browser' : 'chrome' },
-    loader: { '.css': 'text' }, legalComments: 'inline'
+    loader: { '.css': 'text' },
+    legalComments: 'inline',
   })
   const output = { ...files }
   for (const file of bundle.outputFiles) output[basename(file.path)] = file.contents
-  output['manifest.json'] = Buffer.from(JSON.stringify(firefox ? firefoxManifest() : manifest, null, 2) + '\n')
+  output['manifest.json'] = Buffer.from(
+    JSON.stringify(firefox ? firefoxManifest() : manifest, null, 2) + '\n'
+  )
   await mkdir(outdir, { recursive: true })
   for (const [name, data] of Object.entries(output)) await writeFile(outdir + '/' + name, data)
   const archive = 'cardinal' + suffix + '.zip'

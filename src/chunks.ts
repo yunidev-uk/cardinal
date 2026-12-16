@@ -3,7 +3,7 @@ export interface Alignment {
   character_start_times_seconds: number[]
   character_end_times_seconds: number[]
 }
-export interface Clip {
+interface Clip {
   audio_base64: string
   alignment?: Alignment
 }
@@ -15,7 +15,8 @@ export type Generate = (text: string, emit: Emit, signal: AbortSignal) => Promis
 export async function* jsonEvents(response: Response) {
   if (!response.body) throw new Error('Empty speech response.')
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-  let remainder = '', event = ''
+  let remainder = '',
+    event = ''
   try {
     while (true) {
       const { value, done } = await reader.read()
@@ -24,40 +25,55 @@ export async function* jsonEvents(response: Response) {
       for (const raw of lines) {
         const line = raw.trim()
         if (!line || line.startsWith(':') || /^(id|retry):/.test(line)) continue
-        if (line.startsWith('event:')) { event = line.slice(6).trim(); continue }
+        if (line.startsWith('event:')) {
+          event = line.slice(6).trim()
+          continue
+        }
         const payload = line.startsWith('data:') ? line.slice(5).trim() : line
         if (payload === '[DONE]') return
         let parsed
-        try { parsed = JSON.parse(payload) }
-        catch { throw new Error('The speech stream was interrupted. Try again.') }
+        try {
+          parsed = JSON.parse(payload)
+        } catch {
+          throw new Error('The speech stream was interrupted. Try again.')
+        }
         yield { event: event || parsed.type, data: parsed }
         event = ''
       }
       if (done) return
     }
-  } finally { await reader.cancel().catch(() => {}) }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
 }
 
 export function requestSpeech(revision: string): Generate {
-  return (text, emit, signal) => new Promise<void>((resolve, reject) => {
-    const port = chrome.runtime.connect({ name: 'cardinal-speech' })
-    function finish(error?: Error) {
-      signal.removeEventListener('abort', stop)
-      port.disconnect()
-      if (error) reject(error)
-      else resolve()
-    }
-    function stop() { finish(new Error('Playback closed.')) }
-    signal.addEventListener('abort', stop, { once: true })
-    port.onMessage.addListener(message => {
-      if (message.error) return finish(new Error(message.error))
-      if (message.done) return finish()
-      try { emit(message.clip) } catch { finish(new Error('Invalid audio or timing data.')) }
+  return (text, emit, signal) =>
+    new Promise<void>((resolve, reject) => {
+      const port = chrome.runtime.connect({ name: 'cardinal-speech' })
+      function finish(error?: Error) {
+        signal.removeEventListener('abort', stop)
+        port.disconnect()
+        if (error) reject(error)
+        else resolve()
+      }
+      function stop() {
+        finish(new Error('Playback closed.'))
+      }
+      signal.addEventListener('abort', stop, { once: true })
+      port.onMessage.addListener(message => {
+        if (message.error) return finish(new Error(message.error))
+        if (message.done) return finish()
+        try {
+          emit(message.clip)
+        } catch {
+          finish(new Error('Invalid audio or timing data.'))
+        }
+      })
+      port.onDisconnect.addListener(() => {
+        signal.removeEventListener('abort', stop)
+        reject(new Error(chrome.runtime.lastError?.message || 'Connection to the reader interrupted.'))
+      })
+      port.postMessage({ text, revision })
     })
-    port.onDisconnect.addListener(() => {
-      signal.removeEventListener('abort', stop)
-      reject(new Error(chrome.runtime.lastError?.message || 'Connection to the reader interrupted.'))
-    })
-    port.postMessage({ text, revision })
-  })
 }

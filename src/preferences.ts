@@ -17,7 +17,11 @@ export function isDialogue(model: string) {
   return model === 'eleven_v4' || model === 'eleven_v4_turbo' || model === 'eleven_v3'
 }
 export const colors = {
-  Yellow: '#ffe382', Mint: '#97ebc7', Sky: '#a2d8ff', Lavender: '#c9bdff', Rose: '#ffb9cf'
+  Yellow: '#ffe382',
+  Mint: '#97ebc7',
+  Sky: '#a2d8ff',
+  Lavender: '#c9bdff',
+  Rose: '#ffb9cf',
 }
 export type Color = keyof typeof colors
 export type Preferences = {
@@ -36,10 +40,19 @@ export type Preferences = {
   revision: string
 }
 export const defaults: Preferences = {
-  provider: 'device', voice: voices[0][0], model: 'eleven_v4_turbo',
-  mistralVoice: 'gb_jane_neutral', expressiveness: 2,
-  stability: 0.5, similarity: 0.75, device: '', color: 'Yellow',
-  follow: true, highlight: true, autoPause: 'off', revision: ''
+  provider: 'device',
+  voice: voices[0][0],
+  model: 'eleven_v4_turbo',
+  mistralVoice: 'gb_jane_neutral',
+  expressiveness: 2,
+  stability: 0.5,
+  similarity: 0.75,
+  device: '',
+  color: 'Yellow',
+  follow: true,
+  highlight: true,
+  autoPause: 'off',
+  revision: '',
 }
 export const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n))
 const initialControls = { rate: 1, volume: 0.85 }
@@ -48,18 +61,29 @@ export const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
 // Older installations may have a speed that's no longer in the menu.
 export function readControls(saved?: Controls): Controls {
-  const {rate, volume} = { ...initialControls, ...saved }
-  const nearest = speeds.reduce((a, b) => Math.abs(b-rate) < Math.abs(a-rate) ? b : a, 1)
+  const { rate, volume } = { ...initialControls, ...saved }
+  const nearest = speeds.reduce((a, b) => (Math.abs(b - rate) < Math.abs(a - rate) ? b : a), 1)
   return { rate: nearest, volume }
 }
-export type Position = { x: number, y: number, free: boolean }
+export type Position = { x: number; y: number; free: boolean }
 export type Setup = {
-  prefs: Preferences, controls: Controls, position?: Position, releaseTag?: string | null
+  prefs: Preferences
+  controls: Controls
+  position?: Position
+  releaseTag?: string | null
 }
-export type WorkspaceVoice = { id: string, name: string, professional: boolean }
+export type WorkspaceVoice = { id: string; name: string; professional: boolean }
 export type Saved = {
-  prefs?: Preferences, draft?: Preferences, key?: string, mistralKey?: string, verifiedRevision?: string, controls?: Controls,
-  position?: Position, voiceName?: string, mistralChoice?: WorkspaceVoice | null, releaseTag?: string | null
+  prefs?: Preferences
+  draft?: Preferences
+  key?: string
+  mistralKey?: string
+  verifiedRevision?: string
+  controls?: Controls
+  position?: Position
+  voiceName?: string
+  mistralChoice?: WorkspaceVoice | null
+  releaseTag?: string | null
 }
 
 export async function request<T>(message: object): Promise<T> {

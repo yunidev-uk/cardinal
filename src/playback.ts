@@ -3,12 +3,24 @@ import type { Alignment, Generate } from './chunks'
 import { mediaOutput, mp3Stream } from './media'
 import { playBuffer } from './decoded'
 import { clamp, type Preferences, type Controls } from './preferences'
-import { splitArticle, wordTimes, indexAt, estimateTimes, appendAlignment, provisionalTimes, type Part } from './timing'
+import {
+  splitArticle,
+  wordTimes,
+  indexAt,
+  estimateTimes,
+  appendAlignment,
+  provisionalTimes,
+  type Part,
+} from './timing'
 
-type Sound = { blob: Blob, times: number[] }
-type PendingSound = { audio: Uint8Array<ArrayBuffer>[], times: number[], notify?: () => void }
+type Sound = { blob: Blob; times: number[] }
+type PendingSound = { audio: Uint8Array<ArrayBuffer>[]; times: number[]; notify?: () => void }
 export type Progress = {
-  current: number, duration: number, playing: boolean, loading: boolean, estimated: boolean
+  current: number
+  duration: number
+  playing: boolean
+  loading: boolean
+  estimated: boolean
 }
 
 export function deviceVoices() {
@@ -53,14 +65,21 @@ export class Playback {
     this.report()
   }
 
-  private get part() { return this.parts[this.partIndex] }
-  private get duration() { return this.parts.reduce((n, p) => n + p.duration, 0) }
+  private get part() {
+    return this.parts[this.partIndex]
+  }
+  private get duration() {
+    return this.parts.reduce((n, p) => n + p.duration, 0)
+  }
 
   private report() {
     const elapsed = this.parts.slice(0, this.partIndex).reduce((n, p) => n + p.duration, this.seconds)
     this.update({
-      current: elapsed, duration: this.duration, playing: this.playing, loading: this.loading,
-      estimated: this.measured.size < this.parts.length
+      current: elapsed,
+      duration: this.duration,
+      playing: this.playing,
+      loading: this.loading,
+      estimated: this.measured.size < this.parts.length,
     })
   }
   private word(index: number) {
@@ -77,7 +96,11 @@ export class Playback {
     this.stream?.dispose()
     this.stream = undefined
     if (this.audio) {
-      this.audio.onended = this.audio.onerror = this.audio.onloadedmetadata = this.audio.ondurationchange = null
+      this.audio.onended =
+        this.audio.onerror =
+        this.audio.onloadedmetadata =
+        this.audio.ondurationchange =
+          null
       this.fadeAt = this.output?.stop() ?? this.fadeAt
       this.output = undefined
       this.audio = undefined
@@ -101,7 +124,11 @@ export class Playback {
       }, 50)
     }
     if (this.utterance) {
-      this.utterance.onend = this.utterance.onerror = this.utterance.onboundary = this.utterance.onstart = null
+      this.utterance.onend =
+        this.utterance.onerror =
+        this.utterance.onboundary =
+        this.utterance.onstart =
+          null
       this.utterance = undefined
       speechSynthesis.cancel()
     }
@@ -161,8 +188,12 @@ export class Playback {
     }
     this.seconds = target
     this.ended = fraction >= 1
-    this.word(this.ended ? -1 : this.part.first + Math.min(this.part.count - 1,
-      Math.floor(target / this.part.duration * this.part.count)))
+    this.word(
+      this.ended
+        ? -1
+        : this.part.first +
+            Math.min(this.part.count - 1, Math.floor((target / this.part.duration) * this.part.count))
+    )
     if (resume && !this.ended) void this.start()
     else this.report()
   }
@@ -177,7 +208,7 @@ export class Playback {
     // Keep an exact word cue until we have this passage's audio timestamps.
     // A paused click can show an estimate without generating paid audio.
     this.cue = index - this.part.first
-    this.seconds = this.part.duration * this.cue / this.part.count
+    this.seconds = (this.part.duration * this.cue) / this.part.count
     this.word(index)
     if (resume) void this.start()
     else this.report()
@@ -216,11 +247,12 @@ export class Playback {
         const ready = this.prepare(this.partIndex)
         const pending = this.pending.get(this.partIndex)
         let sound: Sound | undefined
-        if (pending) this.listenToStream(pending, id, () => {
-          // A late stream failure needs the finished recording. For an
-          // earlier failure, the await below already starts it exactly once.
-          if (sound) this.playSound(sound, id)
-        })
+        if (pending)
+          this.listenToStream(pending, id, () => {
+            // A late stream failure needs the finished recording. For an
+            // earlier failure, the await below already starts it exactly once.
+            if (sound) this.playSound(sound, id)
+          })
         sound = await ready
         if (id !== this.version) return
         if (this.stream) this.stream.end()
@@ -277,29 +309,44 @@ export class Playback {
     const times = timed ? [] : provisionalTimes(part, words)
     const pending: PendingSound = { audio, times }
     this.pending.set(index, pending)
-    const alignment: Alignment = { characters: [], character_start_times_seconds: [], character_end_times_seconds: [] }
-    const task = this.generate(part.text, clip => {
-      if (clip.alignment) {
-        appendAlignment(alignment, clip.alignment)
-        times.splice(0, times.length, ...wordTimes(part, words, alignment, true))
-      }
-      if (clip.audio_base64) audio.push(Uint8Array.from(atob(clip.audio_base64), c => c.charCodeAt(0)))
-      pending.notify?.()
-    }, this.lifetime.signal).then(async () => {
-      if (!audio.length) throw new Error('The provider returned no audio.')
-      const blob = new Blob(audio, { type: 'audio/mpeg' })
-      const final = timed ? wordTimes(part, words, alignment)
-        : estimateTimes(part, words, await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer()))
-      times.splice(0, times.length, ...final)
-      return { times, blob }
-    }).finally(() => this.pending.delete(index))
+    const alignment: Alignment = {
+      characters: [],
+      character_start_times_seconds: [],
+      character_end_times_seconds: [],
+    }
+    const task = this.generate(
+      part.text,
+      clip => {
+        if (clip.alignment) {
+          appendAlignment(alignment, clip.alignment)
+          times.splice(0, times.length, ...wordTimes(part, words, alignment, true))
+        }
+        if (clip.audio_base64) audio.push(Uint8Array.from(atob(clip.audio_base64), c => c.charCodeAt(0)))
+        pending.notify?.()
+      },
+      this.lifetime.signal
+    )
+      .then(async () => {
+        if (!audio.length) throw new Error('The provider returned no audio.')
+        const blob = new Blob(audio, { type: 'audio/mpeg' })
+        const final = timed
+          ? wordTimes(part, words, alignment)
+          : estimateTimes(
+              part,
+              words,
+              await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer())
+            )
+        times.splice(0, times.length, ...final)
+        return { times, blob }
+      })
+      .finally(() => this.pending.delete(index))
     this.cache.set(index, task)
     return task
   }
 
   private createAudio() {
-    const audio = this.audio = new Audio()
-    const context = this.context ??= new AudioContext()
+    const audio = (this.audio = new Audio())
+    const context = (this.context ??= new AudioContext())
     if (context.state === 'suspended') void context.resume()
     this.output = mediaOutput(context, audio, this.fadeAt)
     this.output.setControls(this.controls)
@@ -308,8 +355,13 @@ export class Playback {
 
   private startStream(times: number[], offset: number, fallback: () => void) {
     const audio = this.createAudio()
-    this.stream = mp3Stream(audio, offset, () => this.track(times, () => audio.currentTime),
-      fallback, () => this.output?.schedule())
+    this.stream = mp3Stream(
+      audio,
+      offset,
+      () => this.track(times, () => audio.currentTime),
+      fallback,
+      () => this.output?.schedule()
+    )
     audio.onended = () => this.next()
     audio.ondurationchange = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -343,12 +395,15 @@ export class Playback {
         this.measured.add(this.partIndex)
       }
       this.seconds = 0
-      audio.play().then(() => {
-        if (id !== this.version) return
-        this.track(sound.times, () => audio.currentTime)
-      }).catch(() => {
-        if (id === this.version) this.fail(new Error('Press Play to resume audio.'))
-      })
+      audio
+        .play()
+        .then(() => {
+          if (id !== this.version) return
+          this.track(sound.times, () => audio.currentTime)
+        })
+        .catch(() => {
+          if (id === this.version) this.fail(new Error('Press Play to resume audio.'))
+        })
     }
     audio.src = URL.createObjectURL(sound.blob)
   }
@@ -361,8 +416,13 @@ export class Playback {
       if (times.length) this.word(this.part.first + indexAt(times, this.seconds))
       this.report()
       const next = this.partIndex + 1
-      if (this.measured.has(this.partIndex) && this.seconds > 0.3 && next < this.parts.length && !this.cache.has(next) &&
-          (this.part.duration - this.seconds) / this.controls.rate < 12) {
+      if (
+        this.measured.has(this.partIndex) &&
+        this.seconds > 0.3 &&
+        next < this.parts.length &&
+        !this.cache.has(next) &&
+        (this.part.duration - this.seconds) / this.controls.rate < 12
+      ) {
         // Surface a failed prefetch only when reaching that passage.
         this.prepare(next).catch(() => {})
       }
@@ -373,18 +433,28 @@ export class Playback {
 
   // Seeks and pages that block blob media both use the same cached response.
   private async playDecoded(sound: Sound, id: number) {
-    const context = this.context ??= new AudioContext()
+    const context = (this.context ??= new AudioContext())
     try {
       const buffer = await context.decodeAudioData(await sound.blob.arrayBuffer())
       if (context.state === 'suspended') await context.resume()
       if (id !== this.version) return
-      const offset = this.cue === undefined ? clamp(this.seconds / this.part.duration) * buffer.duration : sound.times[this.cue]
+      const offset =
+        this.cue === undefined
+          ? clamp(this.seconds / this.part.duration) * buffer.duration
+          : sound.times[this.cue]
       this.part.duration = buffer.duration
       this.measured.add(this.partIndex)
-      const decoded = this.decoded = playBuffer(context, buffer, offset, this.controls, () => {
-        this.decoded = undefined
-        this.next()
-      }, this.fadeAt)
+      const decoded = (this.decoded = playBuffer(
+        context,
+        buffer,
+        offset,
+        this.controls,
+        () => {
+          this.decoded = undefined
+          this.next()
+        },
+        this.fadeAt
+      ))
       this.track(sound.times, decoded.time)
     } catch {
       if (id === this.version) this.fail(new Error('Could not decode audio. Try another voice.'))
@@ -403,14 +473,21 @@ export class Playback {
     const language = this.article.language.toLowerCase().split('-')[0]
     const voice = this.prefs.device
       ? local.find(v => v.voiceURI === this.prefs.device)
-      : local.find(v => v.lang.toLowerCase().split('-')[0] === language) ?? local.find(v => v.default) ?? local[0]
-    if (!voice && this.prefs.device) throw new Error('The selected device voice is unavailable. Choose a voice in Settings.')
-    if (!voice) throw new Error('No device voice found. Install a system voice or choose a provider in Settings.')
+      : (local.find(v => v.lang.toLowerCase().split('-')[0] === language) ??
+        local.find(v => v.default) ??
+        local[0])
+    if (!voice && this.prefs.device)
+      throw new Error('The selected device voice is unavailable. Choose a voice in Settings.')
+    if (!voice)
+      throw new Error('No device voice found. Install a system voice or choose a provider in Settings.')
     const part = this.part
-    const first = this.cue ?? Math.min(part.count - 1, Math.floor(this.seconds * part.count / part.duration))
-    const offsets = this.article.words.slice(part.first, part.first + part.count).map(w => w.start - part.offset)
+    const first =
+      this.cue ?? Math.min(part.count - 1, Math.floor((this.seconds * part.count) / part.duration))
+    const offsets = this.article.words
+      .slice(part.first, part.first + part.count)
+      .map(w => w.start - part.offset)
     const offset = first === 0 ? 0 : offsets[first]
-    const utterance = this.utterance = new SpeechSynthesisUtterance(part.text.slice(offset))
+    const utterance = (this.utterance = new SpeechSynthesisUtterance(part.text.slice(offset)))
     utterance.voice = voice
     utterance.lang = voice.lang
     utterance.volume = this.controls.volume
@@ -421,7 +498,7 @@ export class Playback {
     let since = 0
     const step = part.duration / part.count
     const tick = () => {
-      const passed = (performance.now() - since) / 1000 * utterance.rate
+      const passed = ((performance.now() - since) / 1000) * utterance.rate
       const elapsed = Math.min(part.duration, base * step + (hasWords ? Math.min(step, passed) : passed))
       this.seconds = elapsed
       if (!hasWords) this.word(part.first + Math.min(part.count - 1, Math.floor(elapsed / step)))

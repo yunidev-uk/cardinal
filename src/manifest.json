@@ -11,7 +11,19 @@
   "options_page": "settings.html",
   "action": {
     "default_title": "Show or hide Cardinal",
-    "default_icon": { "16": "cardinal-16.png", "20": "cardinal-20.png", "24": "cardinal-24.png", "32": "cardinal-32.png", "48": "cardinal-48.png", "128": "cardinal-128.png" }
+    "default_icon": {
+      "16": "cardinal-16.png",
+      "20": "cardinal-20.png",
+      "24": "cardinal-24.png",
+      "32": "cardinal-32.png",
+      "48": "cardinal-48.png",
+      "128": "cardinal-128.png"
+    }
   },
-  "icons": { "16": "cardinal-16.png", "32": "cardinal-32.png", "48": "cardinal-48.png", "128": "cardinal-128.png" }
+  "icons": {
+    "16": "cardinal-16.png",
+    "32": "cardinal-32.png",
+    "48": "cardinal-48.png",
+    "128": "cardinal-128.png"
+  }
 }

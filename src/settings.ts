@@ -1,5 +1,23 @@
-import { colors, defaults, readControls, isDialogue, models, voices, type Color, type Preferences, type Saved, type WorkspaceVoice } from './preferences'
-import { AccessDenied, cloudConsent, forgetVerification, readPreferences, verifyKey, type Cloud } from './provider'
+import {
+  colors,
+  defaults,
+  readControls,
+  isDialogue,
+  models,
+  voices,
+  type Color,
+  type Preferences,
+  type Saved,
+  type WorkspaceVoice,
+} from './preferences'
+import {
+  AccessDenied,
+  cloudConsent,
+  forgetVerification,
+  readPreferences,
+  verifyKey,
+  type Cloud,
+} from './provider'
 import { icon, type Icon } from './icons'
 import { showUpdate } from './updates'
 import { listVoices } from './eleven'
@@ -12,17 +30,23 @@ import { deviceVoices, Playback } from './playback'
 
 const get = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!
 const input = (id: string) => get<HTMLInputElement>('#' + id)
-const key = input('key'), custom = input('custom')
-const mistralKey = input('mistral-key'), mistralCustom = input('mistral-custom')
+const key = input('key'),
+  custom = input('custom')
+const mistralKey = input('mistral-key'),
+  mistralCustom = input('mistral-custom')
 const mistralVoice = get<HTMLSelectElement>('#mistral-voice')
-const voice = get<HTMLSelectElement>('#voice'), model = get<HTMLSelectElement>('#model')
+const voice = get<HTMLSelectElement>('#voice'),
+  model = get<HTMLSelectElement>('#model')
 const local = get<HTMLSelectElement>('#local')
-const follow = input('follow'), highlight = input('highlight')
+const follow = input('follow'),
+  highlight = input('highlight')
 const autoPause = get<HTMLSelectElement>('#auto-pause')
 const status = get('#status')
 const save = get<HTMLButtonElement>('#save')
 const sample = get('#sample')
-const defaultSample = sample.textContent
+const defaultSample =
+  'Morning muffin output met scheduled quality benchmarks across every batch. Uniform crumb density and moisture levels remained within target tolerances.'
+sample.textContent = defaultSample
 type Provider = Preferences['provider']
 const fields = { eleven: key, mistral: mistralKey }
 const provider = () => get<HTMLInputElement>('input[name=provider]:checked').value as Provider
@@ -123,8 +147,14 @@ function updateMistralVoices(selected: string) {
     for (const [id, name] of choices) section.append(new Option(name, id))
     mistralVoice.append(section)
   }
-  group('Workspace · Professional', workspace.filter(v => v.professional).map(v => [v.id, v.name]))
-  group('Workspace', workspace.filter(v => !v.professional).map(v => [v.id, v.name]))
+  group(
+    'Workspace · Professional',
+    workspace.filter(v => v.professional).map(v => [v.id, v.name])
+  )
+  group(
+    'Workspace',
+    workspace.filter(v => !v.professional).map(v => [v.id, v.name])
+  )
   group('Professional', professionalVoices)
   group('Classic', classicVoices)
   mistralVoice.add(new Option('Custom voice ID…', ''))
@@ -180,7 +210,9 @@ async function loadVoices(id: 'mistral' | 'eleven') {
     }
   } catch (error) {
     if (field.value.trim() === secret) message((error as Error).message, true)
-  } finally { load.disabled = false }
+  } finally {
+    load.disabled = false
+  }
 }
 get('#load').onclick = () => loadVoices('eleven')
 get('#mistral-load').onclick = () => loadVoices('mistral')
@@ -192,12 +224,15 @@ function refreshLocal() {
   }
   local.value = localChoice
 }
-local.onchange = () => { localChoice = local.value }
+local.onchange = () => {
+  localChoice = local.value
+}
 speechSynthesis.addEventListener('voiceschanged', refreshLocal)
 
-function updateSlider(id: typeof sliders[number]) {
+function updateSlider(id: (typeof sliders)[number]) {
   const range = input(id)
-  const value = (range.valueAsNumber - Number(range.min)) * 100 / (Number(range.max) - Number(range.min)) + '%'
+  const value =
+    ((range.valueAsNumber - Number(range.min)) * 100) / (Number(range.max) - Number(range.min)) + '%'
   input(id).style.setProperty('--fill', value)
   get('output[for=' + id + ']').textContent = id === 'expressiveness' ? range.valueAsNumber.toFixed(1) : value
 }
@@ -211,7 +246,8 @@ function paint(index: number) {
     sample.style.setProperty('--marker', colors[palette])
     CSS.highlights.set('cardinal-preview', new Highlight(range))
     if (index >= 0 && follow.checked && sample.scrollHeight > sample.clientHeight) {
-      const box = sample.getBoundingClientRect(), word = range.getBoundingClientRect()
+      const box = sample.getBoundingClientRect(),
+        word = range.getBoundingClientRect()
       if (word.top < box.top || word.bottom > box.bottom) {
         sample.scrollTop += word.top - box.top - box.height / 3
       }
@@ -232,17 +268,27 @@ for (const [name, hex] of Object.entries(colors)) {
   button.setAttribute('aria-label', name)
   button.style.setProperty('--tone', hex)
   button.innerHTML = icon('check', 15)
-  button.onclick = () => { setColor(name as Color); change() }
+  button.onclick = () => {
+    setColor(name as Color)
+    change()
+  }
   get('#colors').append(button)
 }
 function preferences(): Preferences {
   return {
-    provider: provider(), voice: voice.value || custom.value.trim(), model: model.value,
-    mistralVoice: mistralVoice.value || mistralCustom.value.trim(), expressiveness: input('expressiveness').valueAsNumber,
-    stability: input('stability').valueAsNumber / 100, similarity: input('similarity').valueAsNumber / 100,
-    device: local.value, color: palette, follow: follow.checked, highlight: highlight.checked,
+    provider: provider(),
+    voice: voice.value || custom.value.trim(),
+    model: model.value,
+    mistralVoice: mistralVoice.value || mistralCustom.value.trim(),
+    expressiveness: input('expressiveness').valueAsNumber,
+    stability: input('stability').valueAsNumber / 100,
+    similarity: input('similarity').valueAsNumber / 100,
+    device: local.value,
+    color: palette,
+    follow: follow.checked,
+    highlight: highlight.checked,
     autoPause: autoPause.value as Preferences['autoPause'],
-    revision: saved?.prefs?.revision ?? ''
+    revision: saved?.prefs?.revision ?? '',
   }
 }
 
@@ -259,27 +305,37 @@ function previewPreferences() {
 function preview() {
   playback?.destroy()
   const prefs = previewPreferences()
-  const secrets = { key:saved.key, mistralKey:saved.mistralKey }
+  const secrets = { key: saved.key, mistralKey: saved.mistralKey }
   const note = get('#preview-provider')
-  const labels = { device:'Device voices', eleven:'ElevenLabs', mistral:'Mistral' }
+  const labels = { device: 'Device voices', eleven: 'ElevenLabs', mistral: 'Mistral' }
   const selected = provider()
-  note.hidden = selected === 'device' || (prefs.provider === selected &&
-    fields[selected].value.trim() === (selected === 'eleven' ? saved.key : saved.mistralKey))
+  note.hidden =
+    selected === 'device' ||
+    (prefs.provider === selected &&
+      fields[selected].value.trim() === (selected === 'eleven' ? saved.key : saved.mistralKey))
   note.textContent = 'Preview uses your saved ' + labels[prefs.provider] + ' settings until you save.'
   get('.tuning').hidden = isDialogue(model.value)
   paint(-1)
   if (!player.host.isConnected) return
-  playback = new Playback(article, prefs, controls, async (text, emit, signal) => {
-    try {
-      await generateSpeech(text, prefs, secrets, emit, signal)
-    } catch (error) {
-      if (error instanceof AccessDenied && !signal.aborted && prefs.provider !== 'device') {
-        void forgetVerification(prefs.revision)
-        revoke(prefs.provider, error.message)
+  playback = new Playback(
+    article,
+    prefs,
+    controls,
+    async (text, emit, signal) => {
+      try {
+        await generateSpeech(text, prefs, secrets, emit, signal)
+      } catch (error) {
+        if (error instanceof AccessDenied && !signal.aborted && prefs.provider !== 'device') {
+          void forgetVerification(prefs.revision)
+          revoke(prefs.provider, error.message)
+        }
+        throw error
       }
-      throw error
-    }
-  }, player.update, paint, player.error)
+    },
+    player.update,
+    paint,
+    player.error
+  )
   player.block(article.words.length ? '' : 'Enter text to preview.')
 }
 function editSample() {
@@ -290,9 +346,13 @@ function editSample() {
 function showPlayer() {
   get('#reopen').hidden = true
   const stage = get('.stage')
-  const size = new ResizeObserver(() => stage.style.setProperty('--player-height', player.host.offsetHeight + 'px'))
+  const size = new ResizeObserver(() =>
+    stage.style.setProperty('--player-height', player.host.offsetHeight + 'px')
+  )
   player = createPlayer({
-    controls, container: stage, position: { x: .5, y: .84, free: true },
+    controls,
+    container: stage,
+    position: { x: 0.5, y: 0.84, free: true },
     onMove: () => {},
     onControls: (next, commit) => {
       controls = next
@@ -313,7 +373,7 @@ function showPlayer() {
       if (active === 'device') local.focus()
       else if (active === 'mistral') mistralVoice.focus()
       else voice.focus()
-    }
+    },
   })
   size.observe(player.host)
   preview()
@@ -336,13 +396,29 @@ async function init() {
   const update = get<HTMLAnchorElement>('#update')
   chrome.storage.local.onChanged.addListener(changes => {
     if (changes.releaseTag) showUpdate(update, changes.releaseTag.newValue)
-    if (!changes.prefs && changes.verifiedRevision?.newValue === '' && saved?.prefs &&
-        saved.verifiedRevision === changes.verifiedRevision.oldValue && saved.verifiedRevision !== '') {
+    if (
+      !changes.prefs &&
+      changes.verifiedRevision?.newValue === '' &&
+      saved?.prefs &&
+      saved.verifiedRevision === changes.verifiedRevision.oldValue &&
+      saved.verifiedRevision !== ''
+    ) {
       const current = readPreferences(saved)
-      if (current.provider !== 'device') revoke(current.provider, 'Check this key and speech access, then save again.')
+      if (current.provider !== 'device')
+        revoke(current.provider, 'Check this key and speech access, then save again.')
     }
   })
-  saved = await chrome.storage.local.get<Saved>(['prefs','draft','key','mistralKey','verifiedRevision','voiceName','mistralChoice','controls','releaseTag'])
+  saved = await chrome.storage.local.get<Saved>([
+    'prefs',
+    'draft',
+    'key',
+    'mistralKey',
+    'verifiedRevision',
+    'voiceName',
+    'mistralChoice',
+    'controls',
+    'releaseTag',
+  ])
   showUpdate(update, saved.releaseTag)
   const prefs = readPreferences(saved)
   controls = readControls(saved.controls)
@@ -350,7 +426,11 @@ async function init() {
   mistralKey.value = saved.mistralKey ?? ''
   chooseProvider(prefs.provider)
   const oldProvider = saved.prefs?.provider
-  if (prefs.provider === 'device' && (oldProvider === 'eleven' || oldProvider === 'mistral') && fields[oldProvider].value.trim()) {
+  if (
+    prefs.provider === 'device' &&
+    (oldProvider === 'eleven' || oldProvider === 'mistral') &&
+    fields[oldProvider].value.trim()
+  ) {
     showFields(oldProvider, true)
     keyError(oldProvider, 'Check this key and speech access, then save again.')
   }
@@ -377,7 +457,12 @@ async function init() {
   sample.onfocus = () => CSS.highlights.delete('cardinal-preview')
   sample.onblur = () => paint(current)
   sample.oninput = editSample
-  listenToReading(sample, () => article, () => playback, () => autoPause.value as Preferences['autoPause'])
+  listenToReading(
+    sample,
+    () => article,
+    () => playback,
+    () => autoPause.value as Preferences['autoPause']
+  )
   get('.columns').addEventListener('input', e => {
     if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return
     change()
@@ -408,7 +493,7 @@ save.onclick = async () => {
     const stored = id === 'eleven' ? saved.key : saved.mistralKey
     // Also check a new key entered in an expanded, inactive provider panel.
     if (prefs.provider !== id && (!keys[id] || keys[id] === stored)) continue
-    const attempt = checking = new AbortController()
+    const attempt = (checking = new AbortController())
     save.disabled = true
     keyError(id)
     message('Checking API key…')
@@ -438,14 +523,27 @@ save.onclick = async () => {
     }
   }
   const old = saved.prefs ?? defaults
-  if (!old.revision || saved.key !== keys.eleven || saved.mistralKey !== keys.mistral ||
-      old.mistralVoice !== prefs.mistralVoice || old.expressiveness !== prefs.expressiveness || prefs.provider !== old.provider ||
-      prefs.voice !== old.voice || prefs.model !== old.model || prefs.stability !== old.stability ||
-      prefs.similarity !== old.similarity || prefs.device !== old.device) prefs.revision = crypto.randomUUID()
+  if (
+    !old.revision ||
+    saved.key !== keys.eleven ||
+    saved.mistralKey !== keys.mistral ||
+    old.mistralVoice !== prefs.mistralVoice ||
+    old.expressiveness !== prefs.expressiveness ||
+    prefs.provider !== old.provider ||
+    prefs.voice !== old.voice ||
+    prefs.model !== old.model ||
+    prefs.stability !== old.stability ||
+    prefs.similarity !== old.similarity ||
+    prefs.device !== old.device
+  )
+    prefs.revision = crypto.randomUUID()
   const next = {
-    prefs, key: keys.eleven, mistralKey: keys.mistral, verifiedRevision: prefs.provider === 'device' ? '' : prefs.revision,
+    prefs,
+    key: keys.eleven,
+    mistralKey: keys.mistral,
+    verifiedRevision: prefs.provider === 'device' ? '' : prefs.revision,
     voiceName: voice.value ? voice.selectedOptions[0].textContent : '',
-    mistralChoice: workspace.find(v => v.id === mistralVoice.value) ?? null
+    mistralChoice: workspace.find(v => v.id === mistralVoice.value) ?? null,
   }
   try {
     await chrome.storage.local.set(next)
@@ -456,8 +554,12 @@ save.onclick = async () => {
     save.disabled = true
     preview()
     message('Changes saved')
-  } catch { message('Could not save your settings.', true) }
+  } catch {
+    message('Could not save your settings.', true)
+  }
 }
-window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault() })
+window.addEventListener('beforeunload', e => {
+  if (dirty) e.preventDefault()
+})
 window.addEventListener('pagehide', () => playback?.destroy())
 void init()

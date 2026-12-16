@@ -8,7 +8,8 @@ import { AccessDenied, forgetVerification, readPreferences } from './provider'
 const narrateMenuId = 'lamplight-narrate'
 
 // The page-side script only receives public reader preferences and audio.
-const storageReady = FIREFOX ? Promise.resolve()
+const storageReady = FIREFOX
+  ? Promise.resolve()
   : chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 if (!FIREFOX) watchForUpdates(storageReady)
 
@@ -25,8 +26,10 @@ chrome.storage.local.onChanged.addListener(async changes => {
 
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
-    id: narrateMenuId, title: 'Narrate selection', contexts: ['selection'],
-    documentUrlPatterns: ['http://*/*', 'https://*/*', 'file:///*']
+    id: narrateMenuId,
+    title: 'Narrate selection',
+    contexts: ['selection'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*', 'file:///*'],
   })
   await storageReady
   if (FIREFOX && reason === 'update') {
@@ -35,7 +38,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   }
   // Earlier versions also saved the old ElevenLabs default when setting up Mistral.
   if (reason === 'update' && /^1\.[01]\./.test(previousVersion ?? '')) {
-    const { prefs, key } = await chrome.storage.local.get<Saved>(['prefs','key'])
+    const { prefs, key } = await chrome.storage.local.get<Saved>(['prefs', 'key'])
     if (!key?.trim() && prefs?.model === 'eleven_multilingual_v2') {
       await chrome.storage.local.set({ prefs: { ...prefs, model: defaults.model } })
     }
@@ -51,11 +54,12 @@ async function launch(tab: chrome.tabs.Tab, selection?: string) {
     if (selection) {
       // Isolated-world handoff. Never place selected text in a page attribute.
       await chrome.scripting.executeScript({
-        target, args: [selection],
+        target,
+        args: [selection],
         func: (text: string) => {
           const isolated = globalThis as typeof globalThis & { cardinalSelection?: string }
           isolated.cardinalSelection = text
-        }
+        },
       })
     }
     await chrome.scripting.executeScript({ target, files: ['content.js'] })
@@ -64,7 +68,9 @@ async function launch(tab: chrome.tabs.Tab, selection?: string) {
     await chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#restricted') })
   }
 }
-chrome.action.onClicked.addListener(tab => { void launch(tab) })
+chrome.action.onClicked.addListener(tab => {
+  void launch(tab)
+})
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab && info.menuItemId === narrateMenuId && info.selectionText?.trim()) {
     void launch(tab, info.selectionText)
@@ -76,11 +82,21 @@ async function handle(message: any) {
   const storage = chrome.storage.local
   switch (message.type) {
     case 'setup': {
-      const saved = await storage.get<Saved>(
-        ['prefs', 'draft', 'key', 'mistralKey', 'verifiedRevision', 'controls', 'position', 'releaseTag'])
+      const saved = await storage.get<Saved>([
+        'prefs',
+        'draft',
+        'key',
+        'mistralKey',
+        'verifiedRevision',
+        'controls',
+        'position',
+        'releaseTag',
+      ])
       return {
-        prefs: readPreferences(saved), controls: readControls(saved.controls),
-        position: saved.position, releaseTag: saved.releaseTag
+        prefs: readPreferences(saved),
+        controls: readControls(saved.controls),
+        position: saved.position,
+        releaseTag: saved.releaseTag,
       } satisfies Setup
     }
     case 'controls':
@@ -96,7 +112,12 @@ async function handle(message: any) {
 
 chrome.runtime.onConnect.addListener(port => {
   const sender = port.sender
-  if (port.name !== 'cardinal-speech' || sender?.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) {
+  if (
+    port.name !== 'cardinal-speech' ||
+    sender?.id !== chrome.runtime.id ||
+    !sender.tab ||
+    sender.frameId !== 0
+  ) {
     port.disconnect()
     return
   }
@@ -105,12 +126,11 @@ chrome.runtime.onConnect.addListener(port => {
   const post = (message: object) => {
     if (!cancel.signal.aborted) port.postMessage(message)
   }
-  async function speak(message: { text: string, revision: string }) {
+  async function speak(message: { text: string; revision: string }) {
     port.onMessage.removeListener(speak)
     try {
       await storageReady
-      const saved = await chrome.storage.local.get<Saved>(
-        ['key', 'prefs', 'mistralKey', 'verifiedRevision'])
+      const saved = await chrome.storage.local.get<Saved>(['key', 'prefs', 'mistralKey', 'verifiedRevision'])
       const prefs = readPreferences(saved)
       if (prefs.revision !== message.revision || prefs.provider === 'device') {
         throw new Error('Voice settings changed. Reopen the player.')
@@ -133,6 +153,9 @@ chrome.runtime.onConnect.addListener(port => {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return
-  handle(message).then(result => respond({ result }), error => respond({ error: error.message }))
+  handle(message).then(
+    result => respond({ result }),
+    error => respond({ error: error.message })
+  )
   return true
 })
