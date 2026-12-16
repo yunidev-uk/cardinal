@@ -164,11 +164,9 @@ export class Playback {
 
   setControls(next: Controls) {
     this.controls = next
-    if (this.decoded) {
-      this.decoded.setControls(next)
-    } else if (this.output) {
-      this.output.setControls(next)
-    } else if (this.utterance) {
+    const output = this.decoded ?? this.output
+    if (output) output.setControls(next)
+    else if (this.utterance) {
       // System voices only accept speed and volume at utterance start.
       this.release()
       void this.start()
@@ -241,23 +239,21 @@ export class Playback {
     this.showError('')
     this.report()
     try {
-      if (this.prefs.provider === 'device') {
-        await this.startLocal(id)
-      } else {
-        const ready = this.prepare(this.partIndex)
-        const pending = this.pending.get(this.partIndex)
-        let sound: Sound | undefined
-        if (pending)
-          this.listenToStream(pending, id, () => {
-            // A late stream failure needs the finished recording. For an
-            // earlier failure, the await below already starts it exactly once.
-            if (sound) this.playSound(sound, id)
-          })
-        sound = await ready
-        if (id !== this.version) return
-        if (this.stream) this.stream.end()
-        else this.playSound(sound, id)
+      if (this.prefs.provider === 'device') return await this.startLocal(id)
+      const ready = this.prepare(this.partIndex)
+      const pending = this.pending.get(this.partIndex)
+      let sound: Sound | undefined
+      if (pending) {
+        this.listenToStream(pending, id, () => {
+          // A late stream failure needs the finished recording. For an
+          // earlier failure, the await below already starts it exactly once.
+          if (sound) this.playSound(sound, id)
+        })
       }
+      sound = await ready
+      if (id !== this.version) return
+      if (this.stream) this.stream.end()
+      else this.playSound(sound, id)
     } catch (error) {
       if (id === this.version) {
         this.cache.delete(this.partIndex)
@@ -350,7 +346,14 @@ export class Playback {
     if (context.state === 'suspended') void context.resume()
     this.output = mediaOutput(context, audio, this.fadeAt)
     this.output.setControls(this.controls)
+    audio.onended = () => this.next()
     return audio
+  }
+
+  private recordDuration(duration: number) {
+    if (!Number.isFinite(duration) || duration <= 0) return
+    this.part.duration = duration
+    this.measured.add(this.partIndex)
   }
 
   private startStream(times: number[], offset: number, fallback: () => void) {
@@ -362,13 +365,7 @@ export class Playback {
       fallback,
       () => this.output?.schedule()
     )
-    audio.onended = () => this.next()
-    audio.ondurationchange = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        this.part.duration = audio.duration
-        this.measured.add(this.partIndex)
-      }
-    }
+    audio.ondurationchange = () => this.recordDuration(audio.duration)
   }
 
   private playSound(sound: Sound, id: number) {
@@ -380,9 +377,7 @@ export class Playback {
       void this.playDecoded(sound, id)
       return
     }
-    const part = this.part
     const audio = this.createAudio()
-    audio.onended = () => this.next()
     audio.onerror = () => {
       if (id !== this.version) return
       this.detachAudio()
@@ -390,10 +385,7 @@ export class Playback {
     }
     audio.onloadedmetadata = () => {
       if (id !== this.version) return
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        part.duration = audio.duration
-        this.measured.add(this.partIndex)
-      }
+      this.recordDuration(audio.duration)
       this.seconds = 0
       audio
         .play()
@@ -442,8 +434,7 @@ export class Playback {
         this.cue === undefined
           ? clamp(this.seconds / this.part.duration) * buffer.duration
           : sound.times[this.cue]
-      this.part.duration = buffer.duration
-      this.measured.add(this.partIndex)
+      this.recordDuration(buffer.duration)
       const decoded = (this.decoded = playBuffer(
         context,
         buffer,

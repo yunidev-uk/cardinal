@@ -1,4 +1,4 @@
-import { defaults, readControls, type Setup, type Saved } from './preferences'
+import { defaults, readControls, type ReaderRequest, type Setup, type Saved } from './preferences'
 import { generateSpeech } from './speech'
 import { watchForUpdates } from './updates'
 import { AccessDenied, forgetVerification, readPreferences } from './provider'
@@ -77,7 +77,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 })
 
-async function handle(message: any) {
+async function handle(message: ReaderRequest) {
   await storageReady
   const storage = chrome.storage.local
   switch (message.type) {

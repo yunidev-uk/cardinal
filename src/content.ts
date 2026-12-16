@@ -88,11 +88,14 @@ async function open(narrate?: string) {
     playback.toggle()
   }
 
-  function configure() {
-    playback?.destroy()
+  function updateHighlightColor() {
     sheet.replaceSync(
       '::highlight(' + name + ') {background-color:' + colors[setup.prefs.color] + '; color:#181824;}'
     )
+  }
+  function configure() {
+    playback?.destroy()
+    updateHighlightColor()
     const { prefs } = setup
     playback = new Playback(
       article,
@@ -113,18 +116,13 @@ async function open(narrate?: string) {
       setup.prefs.revision !== next.prefs.revision || setup.prefs.provider !== next.prefs.provider
     setup = next
     player.setRelease(next.releaseTag)
-    if (changedVoice) {
-      const word = current
-      configure()
-      // Discard the old recording and keep the reader's place. Wait for
-      // Play before generating any speech with the new voice.
-      if (word >= 0) playback.seekWord(word)
-    } else {
-      sheet.replaceSync(
-        '::highlight(' + name + ') {background-color:' + colors[setup.prefs.color] + '; color:#181824;}'
-      )
-      paint(current)
+    if (!changedVoice) {
+      updateHighlightColor()
+      return paint(current)
     }
+    const word = current
+    configure()
+    if (word >= 0) playback.seekWord(word)
   }
   function preferencesChanged(message: { type?: string }, sender: chrome.runtime.MessageSender) {
     if (sender.id === chrome.runtime.id && message.type === 'preferencesChanged') void refresh()

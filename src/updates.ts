@@ -67,7 +67,6 @@ async function checkRelease() {
   if (!response.ok) return
   const { tag_name: tag, draft, prerelease, assets } = await response.json()
   const update = availableUpdate(tag)
-  // Only Chromium installs use the manual ZIP download.
   const ready =
     update &&
     !draft &&

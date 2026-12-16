@@ -24,12 +24,11 @@ export async function forgetVerification(revision: string) {
 
 // Both endpoints require authentication. No sample text, generation or account
 // details are needed to check the key.
-export async function verifyKey(provider: Cloud, key: string, cancel?: AbortSignal) {
+export async function verifyKey(provider: Cloud, key: string, cancel: AbortSignal) {
   const eleven = provider === 'eleven'
   const name = eleven ? 'ElevenLabs' : 'Mistral'
   if (!key.trim()) throw new Error('Enter an API key to use ' + name + '.')
   const url = eleven ? 'https://api.elevenlabs.io/v2/voices?page_size=1' : 'https://api.mistral.ai/v1/models'
-  const timeout = AbortSignal.timeout(10000)
   let response: Response
   try {
     response = await fetch(url, {
@@ -38,7 +37,7 @@ export async function verifyKey(provider: Cloud, key: string, cancel?: AbortSign
       credentials: 'omit',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
-      signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout,
+      signal: AbortSignal.any([cancel, AbortSignal.timeout(10000)]),
     })
   } catch {
     throw new Error('Could not reach ' + name + '. Check your connection and try again.')

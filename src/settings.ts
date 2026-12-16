@@ -48,6 +48,7 @@ const defaultSample =
   'Morning muffin output met scheduled quality benchmarks across every batch. Uniform crumb density and moisture levels remained within target tolerances.'
 sample.textContent = defaultSample
 type Provider = Preferences['provider']
+const providers = ['eleven', 'mistral', 'device'] as const
 const fields = { eleven: key, mistral: mistralKey }
 const provider = () => get<HTMLInputElement>('input[name=provider]:checked').value as Provider
 let checking: AbortController | undefined
@@ -111,18 +112,18 @@ get('#eye').onclick = () => showKey(key, key.type === 'password')
 get('#mistral-eye').onclick = () => showKey(mistralKey, mistralKey.type === 'password')
 window.addEventListener('blur', maskKeys)
 
-function showFields(id: string, open: boolean) {
+function showFields(id: Provider, open: boolean) {
   if (!open) maskKeys()
   get('#' + id + '-fields').hidden = !open
   get('#' + id + ' .fold').setAttribute('aria-expanded', String(open))
 }
 function chooseProvider(id: Provider) {
-  for (const value of ['eleven', 'mistral', 'device']) {
+  for (const value of providers) {
     get<HTMLInputElement>('#' + value + ' input[type=radio]').checked = value === id
     showFields(value, value === id)
   }
 }
-for (const id of ['eleven', 'mistral', 'device'] as const) {
+for (const id of providers) {
   const button = get('#' + id + ' .fold')
   button.onclick = () => showFields(id, button.getAttribute('aria-expanded') !== 'true')
   get('#' + id + ' input[type=radio]').onchange = () => chooseProvider(id)
@@ -178,8 +179,8 @@ mistralVoice.onchange = () => {
   mistralCustom.hidden = !!mistralVoice.value
   if (!mistralVoice.value) mistralCustom.focus()
 }
-async function loadVoices(id: 'mistral' | 'eleven') {
-  const field = id === 'mistral' ? mistralKey : key
+async function loadVoices(id: Cloud) {
+  const field = fields[id]
   const secret = field.value.trim()
   if (!secret) {
     field.focus()
@@ -233,25 +234,23 @@ function updateSlider(id: (typeof sliders)[number]) {
   const range = input(id)
   const value =
     ((range.valueAsNumber - Number(range.min)) * 100) / (Number(range.max) - Number(range.min)) + '%'
-  input(id).style.setProperty('--fill', value)
+  range.style.setProperty('--fill', value)
   get('output[for=' + id + ']').textContent = id === 'expressiveness' ? range.valueAsNumber.toFixed(1) : value
 }
 function paint(index: number) {
   current = index
   CSS.highlights.delete('cardinal-preview')
-  if (document.activeElement === sample) return
+  if (document.activeElement === sample || !highlight.checked) return
   const idleWord = article.text === defaultSample ? 1 : 0
   const range = article.range(index < 0 ? idleWord : index)
-  if (highlight.checked && range) {
-    sample.style.setProperty('--marker', colors[palette])
-    CSS.highlights.set('cardinal-preview', new Highlight(range))
-    if (index >= 0 && follow.checked && sample.scrollHeight > sample.clientHeight) {
-      const box = sample.getBoundingClientRect(),
-        word = range.getBoundingClientRect()
-      if (word.top < box.top || word.bottom > box.bottom) {
-        sample.scrollTop += word.top - box.top - box.height / 3
-      }
-    }
+  if (!range) return
+  sample.style.setProperty('--marker', colors[palette])
+  CSS.highlights.set('cardinal-preview', new Highlight(range))
+  if (index < 0 || !follow.checked || sample.scrollHeight <= sample.clientHeight) return
+  const box = sample.getBoundingClientRect()
+  const word = range.getBoundingClientRect()
+  if (word.top < box.top || word.bottom > box.bottom) {
+    sample.scrollTop += word.top - box.top - box.height / 3
   }
 }
 function setColor(name: Color) {
@@ -296,23 +295,20 @@ function preferences(): Preferences {
 function previewPreferences() {
   const draft = preferences()
   const current = readPreferences(saved)
-  if (draft.provider === 'device') return draft
-  const secret = draft.provider === 'eleven' ? saved.key : saved.mistralKey
-  if (draft.provider === current.provider && fields[draft.provider].value.trim() === secret) return draft
-  return current
+  const id = draft.provider
+  const useDraft =
+    id === 'device' ||
+    (id === current.provider && fields[id].value.trim() === (id === 'eleven' ? saved.key : saved.mistralKey))
+  return { prefs: useDraft ? draft : current, useDraft }
 }
 
 function preview() {
   playback?.destroy()
-  const prefs = previewPreferences()
+  const { prefs, useDraft } = previewPreferences()
   const secrets = { key: saved.key, mistralKey: saved.mistralKey }
   const note = get('#preview-provider')
   const labels = { device: 'Device voices', eleven: 'ElevenLabs', mistral: 'Mistral' }
-  const selected = provider()
-  note.hidden =
-    selected === 'device' ||
-    (prefs.provider === selected &&
-      fields[selected].value.trim() === (selected === 'eleven' ? saved.key : saved.mistralKey))
+  note.hidden = useDraft
   note.textContent = 'Preview uses your saved ' + labels[prefs.provider] + ' settings until you save.'
   get('.tuning').hidden = isDialogue(model.value)
   paint(-1)
@@ -356,7 +352,7 @@ function showPlayer() {
     onMove: () => {},
     onControls: (next, commit) => {
       controls = next
-      if (commit || previewPreferences().provider !== 'device') playback.setControls(next)
+      if (commit || previewPreferences().prefs.provider !== 'device') playback.setControls(next)
     },
     onToggle: () => playback.toggle(),
     onSeek: value => playback.seek(value),

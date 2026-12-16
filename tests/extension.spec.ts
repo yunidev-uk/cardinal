@@ -1,7 +1,19 @@
 import { test, expect, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
 import { cp, writeFile, readFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
+import type { Saved } from '../src/preferences'
 import { availableUpdate } from '../src/updates'
+
+declare const toolbarIcon: Record<string, string>
+declare const releases: {
+  body: object | null
+  calls: { url: string; credentials: RequestCredentials; referrerPolicy: ReferrerPolicy }[]
+}
+declare function testStartup(): Promise<void>
+declare function testMenuAction(
+  info: Pick<chrome.contextMenus.OnClickData, 'menuItemId' | 'selectionText'>,
+  tab: chrome.tabs.Tab
+): void
 
 let context: BrowserContext, worker: Worker, settings: Page, app: string
 const failures: string[] = []
@@ -18,7 +30,7 @@ test.beforeAll(async ({}, info) => {
   const workerPath = path.join(dir, 'background.js')
   const background = await readFile(workerPath, 'utf8')
   // Intercept the very first release check, before the worker starts.
-  const releases = `
+  const releaseMock = `
     const setIcon = chrome.action.setIcon.bind(chrome.action)
     chrome.action.setIcon = async details => {
       const path = details.path
@@ -37,7 +49,7 @@ test.beforeAll(async ({}, info) => {
   `
   await writeFile(
     workerPath,
-    releases +
+    releaseMock +
       background
         .replace(
           'chrome.contextMenus.onClicked.addListener(',
@@ -123,8 +135,7 @@ async function useCloud(page: Page, id: string, secret: string) {
 
 test('a fresh article speaks with a device voice before settings have been saved', async ({}, info) => {
   const page = await context.newPage()
-  await page.route('https://article.test/**', r => r.fulfill({ contentType: 'text/html', body: fixture }))
-  await page.goto('https://article.test/fresh')
+  await loadArticle(page, 'fresh')
   const spoken = () =>
     worker.evaluate(async url => {
       const [tab] = await chrome.tabs.query({ url })
@@ -408,6 +419,19 @@ test('a provider error stops the preview without using local speech', async () =
   await preview.close()
 })
 
+async function loadArticle(page: Page, path: string, body = fixture) {
+  await page.route('https://article.test/**', route => route.fulfill({ contentType: 'text/html', body }))
+  await page.goto('https://article.test/' + path)
+}
+
+function highlightedWord(page: Page) {
+  return page.evaluate(() =>
+    Array.from(CSS.highlights.values())
+      .flatMap(mark => Array.from(mark, range => range.toString()))
+      .join('')
+  )
+}
+
 async function inject(page: Page) {
   await worker.evaluate(async url => {
     const [tab] = await chrome.tabs.query({ url })
@@ -448,6 +472,10 @@ async function locate(page: Page, name: string) {
   }
 }
 
+function waitForControl(page: Page, name: string) {
+  return expect(() => locate(page, name)).toPass({ timeout: 5000 })
+}
+
 async function click(page: Page, name: string) {
   const point = await locate(page, name)
   await page.mouse.click(point.x, point.y)
@@ -470,7 +498,7 @@ test('daily release check shows a working download link only for a newer package
   const notice = settings.locator('#update')
   const toolbar = () =>
     worker.evaluate(async () => ({
-      path: (globalThis as any).toolbarIcon,
+      path: toolbarIcon,
       badge: await chrome.action.getBadgeText({}),
       title: await chrome.action.getTitle({}),
     }))
@@ -478,21 +506,19 @@ test('daily release check shows a working download link only for a newer package
   const normal = { path: action.default_icon, badge: '', title: action.default_title }
   const restart = () =>
     worker.evaluate(async () => {
-      const state = globalThis as any
-      await Promise.all([state.testStartup(), state.testStartup()])
-      return state.releases.calls.length
+      await Promise.all([testStartup(), testStartup()])
+      return releases.calls.length
     })
-  const nextDay = (body: object | null) =>
-    worker.evaluate(
+  const nextDay = async (body: object | null) => {
+    await worker.evaluate(
       async ({ body, day }) => {
-        const state = globalThis as any
-        state.releases.body = body
+        releases.body = body
         await chrome.storage.local.set({ releaseCheckedAt: Date.now() - day })
-        await Promise.all([state.testStartup(), state.testStartup()])
-        return state.releases.calls.length
       },
       { body, day }
     )
+    return restart()
+  }
   const release = {
     tag_name: 'v9.10.0',
     html_url: 'https://example.test/untrusted',
@@ -500,8 +526,9 @@ test('daily release check shows a working download link only for a newer package
   }
   expect(await restart()).toBe(1)
   const first = await worker.evaluate(async () => ({
-    calls: (globalThis as any).releases.calls,
-    checked: (await chrome.storage.local.get<any>('releaseCheckedAt')).releaseCheckedAt,
+    calls: releases.calls,
+    checked: (await chrome.storage.local.get<{ releaseCheckedAt: number }>('releaseCheckedAt'))
+      .releaseCheckedAt,
     alarm: await chrome.alarms.get('cardinal-release'),
   }))
   expect(first.calls).toEqual([
@@ -524,7 +551,7 @@ test('daily release check shows a working download link only for a newer package
   // Deliver an actual alarm, then verify both surfaces without reloading settings.
   await worker.evaluate(
     async ({ release, day }) => {
-      ;(globalThis as any).releases.body = release
+      releases.body = release
       await chrome.storage.local.set({ releaseCheckedAt: Date.now() - day })
       await chrome.alarms.create('cardinal-release', { when: Date.now() + 50 })
     },
@@ -548,10 +575,7 @@ test('daily release check shows a working download link only for a newer package
   expect(await settings.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   await settings.setViewportSize({ width: 1366, height: 880 })
   const page = await context.newPage()
-  await page.route('https://article.test/**', route =>
-    route.fulfill({ contentType: 'text/html', body: fixture })
-  )
-  await page.goto('https://article.test/update')
+  await loadArticle(page, 'update')
   await inject(page)
   await page.waitForTimeout(250)
   await page.screenshot({ path: info.outputPath('update-player.png') })
@@ -638,10 +662,7 @@ test('speed menu shows six choices, supports keys and stays clear of the player'
   await expect.poll(() => locate(page, '1.75×').then(c => c.checked)).toBe('true')
   await page.keyboard.press('Shift+Tab')
   await expect(locate(page, '1.00×')).rejects.toThrow('Missing')
-  await page.route('https://article.test/**', route =>
-    route.fulfill({ contentType: 'text/html', body: fixture })
-  )
-  await page.goto('https://article.test/rates')
+  await loadArticle(page, 'rates')
   await page.setViewportSize({ width: 390, height: 490 })
   await inject(page)
   await page.waitForTimeout(250)
@@ -653,18 +674,13 @@ test('speed menu shows six choices, supports keys and stays clear of the player'
   await expect.poll(async () => (await locate(page, '0.75×')).y).toBeGreaterThan(top.y + top.height / 2)
   await click(page, '2.00×')
   await expect
-    .poll(() => worker.evaluate(async () => (await chrome.storage.local.get<any>('controls')).controls.rate))
+    .poll(() =>
+      worker.evaluate(async () => (await chrome.storage.local.get<Saved>('controls')).controls?.rate)
+    )
     .toBe(2)
   await inject(page)
   await inject(page)
-  await expect
-    .poll(() =>
-      locate(page, 'Playback speed: 2.00×').then(
-        () => true,
-        () => false
-      )
-    )
-    .toBe(true)
+  await waitForControl(page, 'Playback speed: 2.00×')
   await page.setViewportSize({ width: 390, height: 250 })
   await click(page, 'Playback speed: 2.00×')
   await expect.poll(async () => (await locate(page, '2.00×')).y).toBeLessThan(240)
@@ -723,14 +739,7 @@ test('editable preview plays only on request, tracks the new words and resets', 
   await expect.poll(marked).toBe('and')
   expect(requests).toEqual(['Gold and green.'])
   await sample.fill('Fresh words.')
-  await expect
-    .poll(() =>
-      locate(page, 'Play').then(
-        () => true,
-        () => false
-      )
-    )
-    .toBe(true)
+  await waitForControl(page, 'Play')
   await click(page, 'Play')
   await expect.poll(() => requests).toEqual(['Gold and green.', 'Fresh words.'])
   await click(page, 'Close player')
@@ -927,10 +936,7 @@ for (const model of [
       { model, mp3, mistral }
     )
     const page = await context.newPage()
-    await page.route('https://article.test/**', route =>
-      route.fulfill({ contentType: 'text/html', body: fixture })
-    )
-    await page.goto('https://article.test/stream')
+    await loadArticle(page, 'stream')
     await inject(page)
     await page.waitForTimeout(300)
     await click(page, 'Play')
@@ -944,12 +950,7 @@ for (const model of [
       expect(request.url).toContain('text-to-dialogue/stream/with-timestamps')
       expect(request.body.inputs[0].voice_id).toBe('testVoice')
     }
-    const word = () =>
-      page.evaluate(() =>
-        Array.from(CSS.highlights.values())
-          .flatMap(mark => Array.from(mark, range => range.toString()))
-          .join('')
-      )
+    const word = () => highlightedWord(page)
     await expect.poll(word, { timeout: 3500 }).not.toBe('')
     const first = await word()
     await expect.poll(word, { timeout: 1500 }).not.toBe(first)
@@ -958,14 +959,7 @@ for (const model of [
     await page.waitForTimeout(240)
     await click(page, 'Pause')
     await click(page, 'Play')
-    await expect
-      .poll(() =>
-        locate(page, 'Pause').then(
-          () => true,
-          () => false
-        )
-      )
-      .toBe(true)
+    await waitForControl(page, 'Pause')
     await click(page, 'Close player')
     await page.close()
   })
@@ -1044,15 +1038,9 @@ test('an in-flight ElevenLabs prefetch plays and seeks by word before its last p
     '</p><p>' +
     later.replace('landing', '<em>landing</em>') +
     '</p></article></body></html>'
-  await page.route('https://article.test/**', route => route.fulfill({ contentType: 'text/html', body }))
-  await page.goto('https://article.test/prefetch')
+  await loadArticle(page, 'prefetch', body)
   await inject(page)
-  const word = () =>
-    page.evaluate(() =>
-      Array.from(CSS.highlights.values())
-        .flatMap(mark => Array.from(mark, range => range.toString()))
-        .join('')
-    )
+  const word = () => highlightedWord(page)
   const calls = () => worker.evaluate(() => (globalThis as any).calls)
   await click(page, 'Play')
   await expect.poll(calls).toEqual([opening, later])
@@ -1071,10 +1059,7 @@ test('an in-flight ElevenLabs prefetch plays and seeks by word before its last p
 
 test('Ctrl-drag releases even when the page interrupts the pointer sequence', async () => {
   const page = await context.newPage()
-  await page.route('https://article.test/**', route =>
-    route.fulfill({ contentType: 'text/html', body: fixture })
-  )
-  await page.goto('https://article.test/drag')
+  await loadArticle(page, 'drag')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await inject(page)
   await page.keyboard.down('Control')
@@ -1127,7 +1112,7 @@ test('isolated reader uses timestamps, filters UI, seeks, remembers drag positio
   await worker.evaluate(async audio => {
     const state = globalThis as any
     state.calls = []
-    const { prefs } = await chrome.storage.local.get<any>('prefs')
+    const { prefs } = await chrome.storage.local.get<Saved>('prefs')
     await chrome.storage.local.set({
       key: 'test-key',
       verifiedRevision: 'test',
@@ -1173,12 +1158,7 @@ test('isolated reader uses timestamps, filters UI, seeks, remembers drag positio
   await click(page, 'Play')
   await page.waitForTimeout(450)
   await page.screenshot({ path: info.outputPath('playing.png') })
-  const activeWord = () =>
-    page.evaluate(() =>
-      Array.from(CSS.highlights.values())
-        .flatMap(mark => Array.from(mark, range => range.toString()))
-        .join('')
-    )
+  const activeWord = () => highlightedWord(page)
   const firstWord = await activeWord()
   expect(firstWord).toMatch(/\w/)
   const calls = await worker.evaluate(() => (globalThis as any).calls)
@@ -1255,7 +1235,7 @@ test('Mistral uses a separate key and decodes the same selection audio when medi
     async audio => {
       const state = globalThis as any
       state.calls = []
-      const { prefs } = await chrome.storage.local.get<any>('prefs')
+      const { prefs } = await chrome.storage.local.get<Saved>('prefs')
       await chrome.storage.local.set({
         key: 'test-key',
         mistralKey: 'mock-mistral',
@@ -1365,34 +1345,14 @@ test('a late ElevenLabs save replaces cached speech in an already focused articl
   const options = await context.newPage()
   await options.goto(app + 'settings.html')
   const page = await context.newPage()
-  await page.route('https://article.test/**', r => r.fulfill({ contentType: 'text/html', body: fixture }))
-  await page.goto('https://article.test/voice')
+  await loadArticle(page, 'voice')
   await inject(page)
-  await expect
-    .poll(() =>
-      locate(page, 'Play').then(
-        () => true,
-        () => false
-      )
-    )
-    .toBe(true)
+  await waitForControl(page, 'Play')
   await click(page, 'Play')
-  await expect
-    .poll(() =>
-      locate(page, 'Pause').then(
-        () => true,
-        () => false
-      )
-    )
-    .toBe(true)
+  await waitForControl(page, 'Pause')
   await click(page, 'Pause')
   expect(await sent()).toEqual([first, first])
-  const word = () =>
-    page.evaluate(() =>
-      Array.from(CSS.highlights.values())
-        .flatMap(mark => Array.from(mark, range => range.toString()))
-        .join('')
-    )
+  const word = () => highlightedWord(page)
   await page.locator('em').click()
   await expect.poll(word).toBe('sentence')
 
@@ -1418,10 +1378,7 @@ test('a late ElevenLabs save replaces cached speech in an already focused articl
 
 test('word navigation, focus preferences, and the selection-only menu action', async () => {
   const page = await context.newPage()
-  await page.route('https://article.test/**', route =>
-    route.fulfill({ contentType: 'text/html', body: fixture })
-  )
-  await page.goto('https://article.test/interaction')
+  await loadArticle(page, 'interaction')
   await worker.evaluate(async audio => {
     const state = globalThis as any
     // This ID must also match the menu restored by Chrome from version 1.3.2.
@@ -1457,12 +1414,7 @@ test('word navigation, focus preferences, and the selection-only menu action', a
       )
     }
   }, tone())
-  const word = () =>
-    page.evaluate(() =>
-      Array.from(CSS.highlights.values())
-        .flatMap(mark => Array.from(mark, range => range.toString()))
-        .join('')
-    )
+  const word = () => highlightedWord(page)
   const calls = () => worker.evaluate(() => (globalThis as any).calls as string[])
   await inject(page)
   await page.waitForTimeout(300)
@@ -1474,14 +1426,7 @@ test('word navigation, focus preferences, and the selection-only menu action', a
   expect(await word()).toBe('sentence')
   await click(page, 'Play')
   await expect.poll(calls).toHaveLength(1)
-  await expect
-    .poll(() =>
-      locate(page, 'Pause').then(
-        () => true,
-        () => false
-      )
-    )
-    .toBe(true)
+  await waitForControl(page, 'Pause')
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await page.waitForTimeout(100)
   await locate(page, 'Pause')
@@ -1491,9 +1436,9 @@ test('word navigation, focus preferences, and the selection-only menu action', a
   expect(await calls()).toHaveLength(1)
   await click(page, 'Pause')
 
-  const configurePause = async (mode: string) => {
+  const configurePause = async (mode: 'blur' | 'hidden') => {
     await worker.evaluate(async mode => {
-      const { prefs } = await chrome.storage.local.get<any>('prefs')
+      const { prefs } = await chrome.storage.local.get<Saved>('prefs')
       await chrome.storage.local.set({ prefs: { ...prefs, autoPause: mode } })
     }, mode)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -1540,7 +1485,7 @@ test('word navigation, focus preferences, and the selection-only menu action', a
   })
   await worker.evaluate(async selectionText => {
     const [tab] = await chrome.tabs.query({ url: 'https://article.test/interaction*' })
-    ;(globalThis as any).testMenuAction({ menuItemId: 'lamplight-narrate', selectionText }, tab)
+    testMenuAction({ menuItemId: 'lamplight-narrate', selectionText }, tab)
   }, selected)
   await expect.poll(calls).toEqual([expect.any(String), selected])
   await expect.poll(word).not.toBe('')

@@ -2,7 +2,6 @@ import type { Article } from './article'
 import type { Preferences } from './preferences'
 import type { Playback } from './playback'
 
-// Use the same focus policy and word hit-testing in the preview and on pages.
 export function listenToReading(
   root: Document | HTMLElement,
   article: () => Article,

@@ -86,7 +86,13 @@ export type Saved = {
   releaseTag?: string | null
 }
 
-export async function request<T>(message: object): Promise<T> {
+export type ReaderRequest =
+  | { type: 'setup' }
+  | { type: 'controls'; controls: Controls }
+  | { type: 'position'; position: Position }
+  | { type: 'options' }
+
+export async function request<T = void>(message: ReaderRequest): Promise<T> {
   const reply = await chrome.runtime.sendMessage(message)
   if (reply?.error) throw new Error(reply.error)
   if (!reply) throw new Error('Reload this tab to reconnect Cardinal.')
