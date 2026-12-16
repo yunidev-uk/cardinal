@@ -1,6 +1,6 @@
 {
   "name": "cardinal",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "license": "MIT",
   "description": "Read articles aloud with synchronized word highlighting.",
   "scripts": {
