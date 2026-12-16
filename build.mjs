@@ -28,6 +28,7 @@ for (const [, name] of faces.matchAll(/url\(\.\/files\/([\w-]+\.woff2)\)/g)) {
   files[name] = await readFile(font + 'files/' + name)
 }
 files['settings.css'] = Buffer.concat([Buffer.from(faces.replaceAll('./files/', '') + '\n'), files['settings.css']])
+files['LICENSE.txt'] = await readFile('LICENSE')
 files['Noto-Sans-license.txt'] = await readFile(font + 'LICENSE')
 files['Readability-license.txt'] = await readFile('node_modules/@mozilla/readability/LICENSE.md')
 

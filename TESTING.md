@@ -25,7 +25,7 @@ Coverage includes saved settings, preview and article highlighting, click-to-see
 `npm run build` writes `extension/` and `cardinal.zip` for Chromium and `extension-firefox/` and `cardinal-firefox.zip` for Firefox. The version in `src/manifest.json` must match `package.json`. Keep the Firefox add-on ID unchanged across releases.
 
 1. Run both test suites, then run `npx web-ext lint --source-dir extension-firefox`.
-2. Create a source ZIP with `src/`, `build.mjs`, `tsconfig.json`, `package.json`, `package-lock.json` and a README listing the build environment and the commands `npm ci` and `npm run build`. The output to compare is `extension-firefox/`.
+2. Create a source ZIP with `src/`, `LICENSE`, `build.mjs`, `tsconfig.json`, `package.json`, `package-lock.json` and a README listing the build environment and the commands `npm ci` and `npm run build`. The output to compare is `extension-firefox/`.
 3. With the Mozilla developer credentials available as `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, run `npx web-ext sign --channel unlisted --source-dir extension-firefox --upload-source-code <source.zip>`.
 4. Test the returned XPI with `FIREFOX_XPI` set. Upload it as `cardinal-firefox-<version>.xpi` alongside `cardinal-<version>.zip` in the matching GitHub release. The update badge checks for these filenames.
 

@@ -1,10 +1,10 @@
 # <img src="src/logo.svg" alt="" width="40" height="40" align="center"> Cardinal
 
-Cardinal reads articles aloud in Firefox, Chrome and Brave, highlighting each word as it goes.
+A simple screenreader with integration for various TTS apis.
 
 ## Install or update
 
-Open the [latest release](https://github.com/yunidev-uk/cardinal/releases/latest) and choose the file for your browser under **Assets**.
+Open the [latest release](https://github.com/yunidev-uk/cardinal/releases/latest) and choose the file for your browser under **Assets**. Cardinal checks daily for updates and shows a toolbar badge when one is available. Install updates manually using the steps below.
 
 ### Firefox for desktop (153 or later)
 
@@ -27,3 +27,12 @@ Download `cardinal-<version>.zip`.
 1. Extract the ZIP into **the same folder** and replace the old files to keep your settings.
 2. Open `chrome://extensions` or `brave://extensions` and click Cardinal’s **Reload** button.
 3. Refresh any open article tabs.
+
+## Features
+
+- Read full articles or selected text aloud.
+- Choose from device voices, ElevenLabs or Mistral.
+- Follow along with word highlighting and automatic scrolling.
+- Click any word in the article to jump to it.
+- Move the player and adjust playback speed and volume.
+- Pause automatically when you switch tabs or windows.
