@@ -3,7 +3,7 @@
   "name": "Cardinal",
   "short_name": "Cardinal",
   "description": "Read articles aloud with ElevenLabs, Mistral or device voices. Follow the words on the page with a movable audio player.",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "minimum_chrome_version": "120",
   "permissions": ["activeTab", "scripting", "storage", "contextMenus", "alarms"],
   "host_permissions": ["https://api.elevenlabs.io/*", "https://api.mistral.ai/*"],
