@@ -1,6 +1,6 @@
 import type { Article } from './article'
 import type { Alignment, Generate } from './chunks'
-import { mp3Stream } from './media'
+import { mediaOutput, mp3Stream } from './media'
 import { playBuffer } from './decoded'
 import { clamp, type Preferences, type Controls } from './preferences'
 import { splitArticle, wordTimes, indexAt, estimateTimes, appendAlignment, provisionalTimes, type Part } from './timing'
@@ -26,6 +26,9 @@ export class Playback {
   private pending = new Map<number, PendingSound>()
   private measured = new Set<number>()
   private audio?: HTMLAudioElement
+  private output?: ReturnType<typeof mediaOutput>
+  private context?: AudioContext
+  private closeTimer?: number
   private stream?: ReturnType<typeof mp3Stream>
   private lifetime = new AbortController()
   private decoded?: ReturnType<typeof playBuffer>
@@ -73,10 +76,8 @@ export class Playback {
     this.stream = undefined
     if (this.audio) {
       this.audio.onended = this.audio.onerror = this.audio.onloadedmetadata = this.audio.ondurationchange = null
-      this.audio.pause()
-      URL.revokeObjectURL(this.audio.src)
-      this.audio.removeAttribute('src')
-      this.audio.load()
+      this.output?.stop()
+      this.output = undefined
       this.audio = undefined
     }
   }
@@ -87,6 +88,15 @@ export class Playback {
     this.detachAudio()
     this.decoded?.stop()
     this.decoded = undefined
+    // Keep the output device open across adjacent passages and seeks.
+    if (this.context) {
+      clearTimeout(this.closeTimer)
+      this.closeTimer = window.setTimeout(() => {
+        if (this.playing) return
+        void this.context?.close()
+        this.context = undefined
+      }, 50)
+    }
     if (this.utterance) {
       this.utterance.onend = this.utterance.onerror = this.utterance.onboundary = this.utterance.onstart = null
       this.utterance = undefined
@@ -126,8 +136,8 @@ export class Playback {
     this.controls = next
     if (this.decoded) {
       this.decoded.setControls(next)
-    } else if (this.audio) {
-      this.applyAudioControls(this.audio)
+    } else if (this.output) {
+      this.output.setControls(next)
     } else if (this.utterance) {
       // System voices only accept speed and volume at utterance start.
       this.release()
@@ -282,17 +292,19 @@ export class Playback {
     return task
   }
 
-  private applyAudioControls(audio: HTMLAudioElement) {
-    audio.volume = this.controls.volume
-    audio.preservesPitch = true
-    audio.defaultPlaybackRate = this.controls.rate
-    audio.playbackRate = this.controls.rate
+  private createAudio() {
+    const audio = this.audio = new Audio()
+    const context = this.context ??= new AudioContext()
+    if (context.state === 'suspended') void context.resume()
+    this.output = mediaOutput(context, audio)
+    this.output.setControls(this.controls)
+    return audio
   }
 
   private startStream(times: number[], offset: number, fallback: () => void) {
-    const audio = this.audio = new Audio()
-    this.applyAudioControls(audio)
-    this.stream = mp3Stream(audio, offset, () => this.track(times, () => audio.currentTime), fallback)
+    const audio = this.createAudio()
+    this.stream = mp3Stream(audio, offset, () => this.track(times, () => audio.currentTime),
+      fallback, () => this.output?.schedule())
     audio.onended = () => this.next()
     audio.ondurationchange = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -304,13 +316,11 @@ export class Playback {
 
   private playSound(sound: Sound, id: number) {
     const part = this.part
-    const audio = this.audio = new Audio()
-    this.applyAudioControls(audio)
+    const audio = this.createAudio()
     audio.onended = () => this.next()
     audio.onerror = () => {
       if (id !== this.version) return
-      URL.revokeObjectURL(audio.src)
-      this.audio = undefined
+      this.detachAudio()
       void this.playDecoded(sound, id)
     }
     audio.onloadedmetadata = () => {
@@ -352,11 +362,11 @@ export class Playback {
   // Some pages prohibit blob media elements. Decode this same response in
   // memory instead, without changing the site's policy or re-requesting speech.
   private async playDecoded(sound: Sound, id: number) {
-    const context = new AudioContext()
+    const context = this.context ??= new AudioContext()
     try {
       const buffer = await context.decodeAudioData(await sound.blob.arrayBuffer())
       if (context.state === 'suspended') await context.resume()
-      if (id !== this.version) { await context.close(); return }
+      if (id !== this.version) return
       const offset = this.cue === undefined ? clamp(this.seconds / this.part.duration) * buffer.duration : sound.times[this.cue]
       this.part.duration = buffer.duration
       this.measured.add(this.partIndex)
@@ -364,7 +374,6 @@ export class Playback {
       this.track(sound.times, decoded.time)
     } catch {
       if (id === this.version) this.fail(new Error('Could not decode audio. Try another voice.'))
-      if (context.state !== 'closed') void context.close()
     }
   }
 

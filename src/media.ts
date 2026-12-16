@@ -1,6 +1,96 @@
+import type { Controls } from './preferences'
+
+// Six time constants bring a gain change to within 0.25% of its target.
+// Audio-clock automation also works when a background tab throttles timers.
+export const fadeSeconds = .008
+export function smoothGain(gain: AudioParam, value: number, at: number) {
+  gain.setTargetAtTime(value, at, fadeSeconds / 6)
+}
+
+export function mediaOutput(context: AudioContext, audio: HTMLAudioElement) {
+  const source = context.createMediaElementSource(audio)
+  const output = context.createGain()
+  output.gain.value = 0
+  source.connect(output).connect(context.destination)
+  audio.preservesPitch = true
+  let started = false
+  let volume = 0
+  let fadeInAt = 0
+  let rateTimer: number | undefined
+  function fadeOut() {
+    const now = context.currentTime
+    output.gain.cancelScheduledValues(now)
+    smoothGain(output.gain, 0, now)
+  }
+  // Fade at the end of the available audio, not at every packet. More
+  // buffered data moves the fade forward before it can affect the signal.
+  function schedule() {
+    if (!started || audio.ended || rateTimer !== undefined) return
+    const now = context.currentTime
+    const ranges = audio.buffered
+    const end = ranges.length ? ranges.end(ranges.length - 1) : audio.duration
+    // The media clock can trail the samples reaching Web Audio by a
+    // render buffer, particularly with pitch preservation at higher speeds.
+    const fadeOutAt = now + (end - audio.currentTime) / audio.playbackRate - .018 - fadeSeconds
+    const from = Math.max(now, fadeInAt)
+    output.gain.cancelScheduledValues(now)
+    if (fadeOutAt > from || !Number.isFinite(fadeOutAt)) smoothGain(output.gain, volume, from)
+    if (Number.isFinite(fadeOutAt)) smoothGain(output.gain, 0, Math.max(now, fadeOutAt))
+  }
+  audio.onplaying = () => {
+    started = true
+    // On a seek or rebuffer, "playing" can precede the first nonzero sample.
+    fadeInAt = context.currentTime + (audio.currentTime > 0 ? .012 : 0)
+    schedule()
+  }
+  audio.onwaiting = () => {
+    started = false
+    fadeOut()
+  }
+  audio.ontimeupdate = audio.onratechange = schedule
+  return {
+    schedule,
+    setControls(controls: Controls) {
+      volume = controls.volume
+      clearTimeout(rateTimer)
+      rateTimer = undefined
+      if (!started) {
+        audio.defaultPlaybackRate = audio.playbackRate = controls.rate
+      } else if (controls.rate !== audio.playbackRate) {
+        // A live rate switch can splice unrelated samples in the browser's
+        // pitch-correcting decoder. Change speed while the gain is down.
+        fadeOut()
+        rateTimer = window.setTimeout(() => {
+          rateTimer = undefined
+          audio.playbackRate = controls.rate
+          fadeInAt = context.currentTime + .016
+          schedule()
+        }, 20)
+      } else schedule()
+    },
+    stop() {
+      clearTimeout(rateTimer)
+      audio.onplaying = audio.onwaiting = audio.ontimeupdate = audio.onratechange = null
+      const detach = () => {
+        audio.pause()
+        source.disconnect()
+        output.disconnect()
+        URL.revokeObjectURL(audio.src)
+        audio.removeAttribute('src')
+        audio.load()
+      }
+      if (!started || audio.ended || audio.error) return detach()
+      fadeOut()
+      // Allow the audio thread to fade to silence before detaching the element.
+      window.setTimeout(detach, 20)
+    }
+  }
+}
+
 // Append MP3 bytes serially. SourceBuffer can be busy when the next network
 // chunk arrives, and the final append must finish before endOfStream().
-export function mp3Stream(audio: HTMLAudioElement, offset: number, onPlaying: () => void, onFailure: () => void) {
+export function mp3Stream(audio: HTMLAudioElement, offset: number, onPlaying: () => void, onFailure: () => void,
+  onBuffered: () => void) {
   const media = new MediaSource()
   const queue: Uint8Array<ArrayBuffer>[] = []
   let buffer: SourceBuffer | undefined
@@ -35,7 +125,7 @@ export function mp3Stream(audio: HTMLAudioElement, offset: number, onPlaying: ()
     if (disposed || buffer) return
     try {
       buffer = media.addSourceBuffer('audio/mpeg')
-      buffer.onupdateend = () => { playWhenReady(); pump() }
+      buffer.onupdateend = () => { onBuffered(); playWhenReady(); pump() }
       buffer.onerror = onFailure
       pump()
     } catch { onFailure() }

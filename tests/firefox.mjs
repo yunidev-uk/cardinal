@@ -118,6 +118,8 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     await wait(async () => (await control('#play')).title === 'Replay', 'Test speech voice finishes')
     await click('#mute')
     assert.equal((await control('#mute')).title, 'Unmute')
+    await click('#mute')
+    assert.equal((await control('#mute')).title, 'Mute')
     await toggle()
     await wait(() => run(() => !document.querySelector('html > div') && !CSS.highlights.size && !document.adoptedStyleSheets.length), 'Clean up player')
   })
@@ -208,8 +210,38 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     assert.notEqual(first, second)
     await wait(async () => (await control('#play', run)).title === 'Play', 'Reset the player before returning to the article')
     await driver.switchTo().window(article)
+    // Measure the signal inside the extension before the test profile mutes
+    // the speakers. A moving highlight alone can't detect silent playback.
+    const signal = () => inSettings(async url => {
+      const tab = (await browser.tabs.query({})).find(t => t.url === url)
+      const [result] = await browser.scripting.executeScript({
+        target: {tabId: tab.id},
+        func: () => {
+          if (!globalThis.probes) {
+            globalThis.probes = []
+            const connect = AudioNode.prototype.connect
+            AudioNode.prototype.connect = function(target, ...args) {
+              if (target === this.context.destination) {
+                const analyser = this.context.createAnalyser()
+                globalThis.probes.push(analyser)
+                connect.call(this, analyser)
+              }
+              return connect.call(this, target, ...args)
+            }
+          }
+          return globalThis.probes.some(probe => {
+            const samples = new Float32Array(probe.fftSize)
+            probe.getFloatTimeDomainData(samples)
+            return samples.some(value => Math.abs(value) > .0001)
+          })
+        }
+      })
+      return result.result
+    }, url)
+    assert.equal(await signal(), false)
     await click('#play')
     await wait(async () => (await highlighted()).length > 0, 'Play with the saved voice')
+    await wait(signal, 'The article player should output the test tone')
     assert.deepEqual(await voices(), [first, second])
     await click('#close')
   })

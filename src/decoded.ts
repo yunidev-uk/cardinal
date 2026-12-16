@@ -1,4 +1,5 @@
 import type { Controls } from './preferences'
+import { fadeSeconds, smoothGain } from './media'
 
 // Waveform similarity overlap-add (WSOLA). Move the source window faster
 // or slower, but copy each short section at its original sample rate.
@@ -65,48 +66,59 @@ export function stretchSpeech(input: AudioBuffer, rate: number) {
 
 // AudioBufferSourceNode.playbackRate resamples the waveform. Instead, play
 // the stretched buffer at 1x and report time in the original recording.
-export function playBuffer(context: AudioContext, original: AudioBuffer, offset: number,
+export function playBuffer(context: BaseAudioContext, original: AudioBuffer, offset: number,
   controls: Controls, ended: () => void) {
   const volume = context.createGain()
   volume.gain.value = controls.volume
   volume.connect(context.destination)
   let at: number, rate: number, source: AudioBufferSourceNode, fade: GainNode
+  let previousRate = controls.rate
 
   function time() {
-    return Math.min(original.duration, offset + (context.currentTime - at) * rate)
+    const elapsed = context.currentTime - at
+    // Until the scheduled crossfade, progress still follows the old source.
+    return Math.min(original.duration, offset + elapsed * (elapsed < 0 ? previousRate : rate))
+  }
+  function stop(now: number) {
+    source.onended = null
+    // Cancel a pending end fade while preserving an in-progress fade-in.
+    // Firefox doesn't implement AudioParam.cancelAndHoldAtTime.
+    fade.gain.cancelScheduledValues(now)
+    smoothGain(fade.gain, 0, now)
+    source.stop(now + fadeSeconds)
   }
   function start(nextRate: number) {
     const buffer = stretchSpeech(original, nextRate)
+    // Firefox can already be rendering the next block when the main thread
+    // sees currentTime. Schedule both sides of a speed change ahead of it.
     const now = context.currentTime
+    const when = source ? now + .02 : now
     if (source) {
       // Capture the position after rendering, while the old audio still plays.
-      offset = time()
-      source.onended = null
-      fade.gain.cancelAndHoldAtTime(now)
-      fade.gain.linearRampToValueAtTime(0, now + .006)
-      source.stop(now + .006)
+      previousRate = rate
+      offset = Math.min(original.duration, offset + (when - at) * rate)
+      stop(when)
     }
-    at = now
+    at = when
     rate = nextRate
     source = context.createBufferSource()
     source.buffer = buffer
     fade = context.createGain()
-    fade.gain.setValueAtTime(0, now).linearRampToValueAtTime(1, now + .006)
+    const remaining = Math.max(0, buffer.duration - offset / rate)
+    fade.gain.value = 0
+    smoothGain(fade.gain, 1, when)
+    smoothGain(fade.gain, 0, when + Math.max(remaining / 2, remaining - fadeSeconds))
     source.connect(fade).connect(volume)
     source.onended = ended
-    source.start(now, offset / rate)
+    source.start(when, offset / rate)
   }
   start(controls.rate)
   return {
     time,
     setControls(next: Controls) {
-      volume.gain.value = next.volume
+      smoothGain(volume.gain, next.volume, context.currentTime)
       if (next.rate !== rate) start(next.rate)
     },
-    stop() {
-      source.onended = null
-      source.stop()
-      void context.close()
-    }
+    stop: () => stop(context.currentTime)
   }
 }

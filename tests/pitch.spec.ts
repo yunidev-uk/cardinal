@@ -4,13 +4,13 @@ import { readFile } from 'node:fs/promises'
 import type { Playback, Progress } from '../src/playback'
 import type { defaults } from '../src/preferences'
 import type { selectionText } from '../src/article'
-import type { stretchSpeech } from '../src/decoded'
+import type { playBuffer, stretchSpeech } from '../src/decoded'
 import { speeds, readControls } from '../src/preferences'
 
 declare global {
   interface Window {
     reader: { Playback:typeof Playback, defaults:typeof defaults, selectionText:typeof selectionText,
-      stretchSpeech:typeof stretchSpeech }
+      stretchSpeech:typeof stretchSpeech, playBuffer:typeof playBuffer }
   }
 }
 
@@ -21,7 +21,7 @@ test.beforeAll(async () => {
       export { Playback } from './src/playback'
       export { defaults } from './src/preferences'
       export { selectionText } from './src/article'
-      export { stretchSpeech } from './src/decoded'
+      export { stretchSpeech, playBuffer } from './src/decoded'
     `, resolveDir: process.cwd() },
     bundle:true, write:false, format:'iife', globalName:'reader'
   })).outputFiles[0].text
@@ -34,7 +34,7 @@ for (const blocked of [true,false]) {
   test(mode + ' keeps pitch and timing when changing speed', async ({page}) => {
     if (blocked) await page.setContent(`<meta http-equiv="Content-Security-Policy" content="media-src 'none'">`)
     await page.addScriptTag({content:script})
-    const result = await page.evaluate(async ({audio,blocked}) => {
+    const result = await page.evaluate(async audio => {
       const {reader} = window
       let analyser: AnalyserNode | undefined
       function monitor(output: AudioNode) {
@@ -42,27 +42,19 @@ for (const blocked of [true,false]) {
         analyser.fftSize = 4096
         output.connect(analyser)
       }
-      if (blocked) {
-        const createGain = AudioContext.prototype.createGain
-        AudioContext.prototype.createGain = function() {
-          const gain = createGain.call(this)
-          if (analyser?.context !== this) monitor(gain)
-          return gain
+      AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+        apply(connect, node, args) {
+          if (args[0] === node.context.destination) monitor(node)
+          return Reflect.apply(connect, node, args)
         }
-      } else {
-        const context = new AudioContext()
-        await context.resume()
-        window.Audio = new Proxy(Audio, {
-          construct(target) {
-            const element = new target()
-            element.preservesPitch = false
-            const output = context.createMediaElementSource(element)
-            monitor(output)
-            output.connect(context.destination)
-            return element
-          }
-        })
-      }
+      })
+      window.Audio = new Proxy(Audio, {
+        construct(target) {
+          const element = new target()
+          element.preservesPitch = false
+          return element
+        }
+      })
       let calls = 0, progress!: Progress, error = ''
       const playback = new reader.Playback(reader.selectionText('One two three four five six.'),
         {...reader.defaults, provider:'mistral'}, {rate:0.75,volume:1},
@@ -98,7 +90,7 @@ for (const blocked of [true,false]) {
         const cached = await measure()
         return {slow,fast,cached,calls,paused,resumed,error}
       } finally { playback.destroy() }
-    },{audio:mp3,blocked})
+    },mp3)
     expect(result.error).toBe('')
     expect(result.calls).toBe(1)
     expect(Math.abs(result.slow.rate-0.75)).toBeLessThan(0.2)
@@ -109,6 +101,105 @@ for (const blocked of [true,false]) {
     }
   })
 }
+
+test('a stream running dry and the next passage both fade without clicks', async ({page}) => {
+  // AudioWorklet needs a secure origin. Capture every sample on the audio thread
+  // so a main-thread scheduling delay can't itself look like a discontinuity.
+  await page.route('https://audio.test/', route => route.fulfill({contentType:'text/html',body:'<body/>'}))
+  await page.goto('https://audio.test/')
+  await page.addScriptTag({content:script})
+  const result = await page.evaluate(async audio => {
+    const {reader} = window
+    const context = new AudioContext()
+    await context.resume()
+    const module = URL.createObjectURL(new Blob([`
+      registerProcessor('samples', class extends AudioWorkletProcessor {
+        process(inputs) {
+          this.port.postMessage(inputs[0][0] || new Float32Array(128))
+          return true
+        }
+      })
+    `],{type:'text/javascript'}))
+    await context.audioWorklet.addModule(module)
+    URL.revokeObjectURL(module)
+    const capture = new AudioWorkletNode(context,'samples')
+    const samples:number[] = []
+    capture.port.onmessage = e => samples.push(...e.data)
+    capture.connect(context.destination)
+    window.AudioContext = new Proxy(AudioContext,{construct:()=>context})
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect,{
+      apply(connect, node, args) {
+        if (args[0] === context.destination) args[0] = capture
+        return Reflect.apply(connect,node,args)
+      }
+    })
+    const wait = (ms:number) => new Promise(resolve=>setTimeout(resolve,ms))
+    const text = 'First ' + 'one '.repeat(68) + 'ends. Second ' + 'two '.repeat(53) + 'ends.'
+    let calls = 0, progress!:Progress, error = ''
+    const playback = new reader.Playback(reader.selectionText(text),
+      {...reader.defaults,provider:'eleven'}, {rate:1,volume:1}, async (input,emit)=>{
+        calls++
+        const characters = Array.from(input), times = characters.map((_,i)=>i/characters.length)
+        // Frame 39 of the fixture ends near the peak of the tone. Split the
+        // MP3 mid-frame and delay the next packet beyond the buffered audio.
+        const bytes = atob(audio).slice(0,8150)
+        emit({audio_base64:btoa(bytes.slice(0,3202)),alignment:{
+          characters,character_start_times_seconds:times,character_end_times_seconds:times.map(t=>t+.001)
+        }})
+        if (calls === 1) await wait(650)
+        emit({audio_base64:btoa(bytes.slice(3202))})
+      },p=>{progress=p},()=>{},m=>{error=m})
+    playback.toggle()
+    while (progress.playing) await wait(20)
+    await wait(80)
+    playback.destroy()
+    const peak = samples.reduce((m,v)=>Math.max(m,Math.abs(v)),0)
+    const step = samples.reduce((m,v,i)=>Math.max(m,Math.abs(v-(samples[i-1]??0))),0)
+    const active = samples.filter(v=>Math.abs(v)>.2*peak).length/context.sampleRate
+    return {calls,error,active,jump:step/peak}
+  },mp3)
+  expect(result.error).toBe('')
+  expect(result.calls).toBe(2)
+  expect(result.active).toBeGreaterThan(1.45)
+  expect(result.jump).toBeLessThan(.15)
+})
+
+test('decoded speech fades at mute, stop, speed changes and the end of a passage', async ({page}) => {
+  await page.addScriptTag({content:script})
+  const steps = await page.evaluate(async () => {
+    const sampleRate = 48000
+    // Cut a 125 Hz tone at its peak. A hard cut jumps by 1.0 in one
+    // sample, while the largest step in the original tone is under 0.017.
+    const input = new AudioBuffer({sampleRate, length:9600, numberOfChannels:1})
+    const samples = input.getChannelData(0)
+    for (let i=0;i<samples.length;i++) samples[i] = Math.cos(2*Math.PI*125*i/sampleRate)
+    const jumps = []
+    for (const action of ['mute','stop','speed','end']) {
+      const context = new OfflineAudioContext(1,12000,sampleRate)
+      const player = window.reader.playBuffer(context,input,0,{rate:1,volume:1},()=>{})
+      const pause = context.suspend(4608/sampleRate)
+      const done = context.startRendering()
+      await pause
+      const before = player.time()
+      if (action === 'mute') player.setControls({rate:1,volume:0})
+      if (action === 'stop') player.stop()
+      if (action === 'speed') player.setControls({rate:1.5,volume:1})
+      const shift = player.time() - before
+      await context.resume()
+      const output = (await done).getChannelData(0)
+      const maxStep = output.reduce((m,x,i) => Math.max(m,Math.abs(x-(output[i-1]??0))),0)
+      jumps.push({action,shift,maxStep,peak:Math.max(...output),after:Math.max(...output.slice(6000,8000))})
+    }
+    return jumps
+  })
+  for (const {action,shift,maxStep,peak,after} of steps) {
+    expect(shift).toBeCloseTo(0,6)
+    expect(peak).toBeGreaterThan(.99)
+    if (action === 'mute' || action === 'stop') expect(after).toBeCloseTo(0,3)
+    else expect(after).toBeGreaterThan(.95)
+    expect(maxStep,action).toBeLessThan(.025)
+  }
+})
 
 test('all player speeds preserve a speech-range tone and stereo alignment', async ({page}) => {
   await page.addScriptTag({content:script})
