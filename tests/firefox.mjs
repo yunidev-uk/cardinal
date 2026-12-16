@@ -64,25 +64,18 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     await wait(async () => await find('#status').getText() === 'Changes saved', 'Save settings')
     await driver.navigate().refresh()
     await wait(async () => await find('#colors [title="Mint"]').getAttribute('aria-pressed') === 'true', 'Restore color')
-    assert.ok(await run(() => browser.alarms.get('cardinal-release')))
   })
 
-  await t.test('update alerts require an uploaded Firefox XPI', async () => {
-    async function check(name, expectedTag) {
-      await run(async name => {
-        const bg = await browser.runtime.getBackgroundPage()
-        bg.fetch = async () => bg.Response.json({tag_name: 'v9.10.0', assets: [{ name, state: 'uploaded' }]})
-        await browser.storage.local.set({ releaseCheckedAt: 1 })
-        browser.alarms.create('cardinal-release', { when: Date.now() + 100 })
-      }, name)
-      await wait(() => run(async tag => {
-        const { releaseTag, releaseCheckedAt } = await browser.storage.local.get(['releaseTag', 'releaseCheckedAt'])
-        return releaseCheckedAt > 1 && releaseTag === tag && document.getElementById('update').hidden === !tag
-      }, expectedTag), 'Check release for ' + name)
-    }
-    await check('cardinal-firefox-9.10.0.xpi', 'v9.10.0')
-    assert.equal(await find('#update').getAttribute('href'), 'https://github.com/yunidev-uk/cardinal/releases/tag/v9.10.0')
-    await check('cardinal-9.10.0.zip', null)
+  await t.test('Firefox manages updates without a second check or manual download prompt', async () => {
+    const manifest = await run(() => browser.runtime.getManifest())
+    assert.equal(manifest.browser_specific_settings.gecko.update_url,
+      'https://github.com/yunidev-uk/cardinal/releases/latest/download/firefox-updates.json')
+    assert.ok(!manifest.permissions.includes('alarms'))
+    assert.deepEqual(await run(() => browser.storage.local.get(['releaseCheckedAt', 'releaseTag'])), {})
+    await run(() => browser.storage.local.set({releaseTag: 'v9.10.0'}))
+    await driver.navigate().refresh()
+    await wait(() => run(() => !document.querySelector('.columns').inert), 'Reload settings')
+    assert.equal(await find('#update').isDisplayed(), false)
   })
 
   await driver.switchTo().newWindow('tab')

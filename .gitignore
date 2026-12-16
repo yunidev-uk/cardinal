@@ -2,6 +2,7 @@ node_modules/
 extension/
 extension-firefox/
 *.xpi
+/firefox-updates.json
 *.zip
 test-results/
 playwright-report/

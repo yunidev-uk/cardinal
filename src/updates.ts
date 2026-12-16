@@ -16,6 +16,7 @@ export function availableUpdate(tag: unknown, installed = chrome.runtime.getMani
 }
 
 export function showUpdate(link: HTMLAnchorElement, tag: unknown) {
+  if (FIREFOX) return
   const release = availableUpdate(tag)
   link.hidden = !release
   if (!release) return
@@ -57,11 +58,9 @@ async function checkRelease() {
   if (!response.ok) return
   const { tag_name: tag, draft, prerelease, assets } = await response.json()
   const update = availableUpdate(tag)
-  // Releases may contain only one browser's package or still be uploading.
+  // Only Chromium installs use the manual ZIP download.
   const ready = update && !draft && !prerelease && Array.isArray(assets) && assets.some(asset =>
-    asset?.state === 'uploaded' && (FIREFOX
-      ? asset.name === 'cardinal-firefox-' + update.version + '.xpi'
-      : asset.name === 'cardinal-' + update.version + '.zip' || asset.name === 'cardinal.zip'))
+    asset?.state === 'uploaded' && (asset.name === 'cardinal-' + update.version + '.zip' || asset.name === 'cardinal.zip'))
   const next = ready ? tag : null
   await storage.set({ releaseTag: next })
   if (next !== releaseTag) await updateToolbar(next)

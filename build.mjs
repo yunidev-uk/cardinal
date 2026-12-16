@@ -36,11 +36,14 @@ function firefoxManifest() {
   const { minimum_chrome_version, options_page, background, ...shared } = manifest
   return {
     ...shared,
+    // Firefox handles scheduled checks and installs signed updates itself.
+    permissions: manifest.permissions.filter(permission => permission !== 'alarms'),
     background: { scripts: [background.service_worker] },
     options_ui: { page: options_page, open_in_tab: true },
     browser_specific_settings: {
       gecko: {
         id: 'cardinal@yunidev.uk',
+        update_url: 'https://github.com/yunidev-uk/cardinal/releases/latest/download/firefox-updates.json',
         // Firefox 153 added adoptedStyleSheets support in content scripts.
         strict_min_version: '153.0',
         data_collection_permissions: {

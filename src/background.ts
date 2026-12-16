@@ -10,13 +10,17 @@ const narrateMenuId = 'lamplight-narrate'
 // The page-side script only receives public reader preferences and audio.
 const storageReady = FIREFOX ? Promise.resolve()
   : chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-watchForUpdates(storageReady)
+if (!FIREFOX) watchForUpdates(storageReady)
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
     id: narrateMenuId, title: 'Narrate selection', contexts: ['selection'],
     documentUrlPatterns: ['http://*/*', 'https://*/*', 'file:///*']
   })
   await storageReady
+  if (FIREFOX && reason === 'update') {
+    // Remove the manual release check cached by Firefox 1.5.0 installs.
+    await chrome.storage.local.remove(['releaseTag', 'releaseCheckedAt'])
+  }
   // Earlier versions also saved the old ElevenLabs default when setting up Mistral.
   if (reason === 'update' && /^1\.[01]\./.test(previousVersion ?? '')) {
     const { prefs, key } = await chrome.storage.local.get<Saved>(['prefs','key'])

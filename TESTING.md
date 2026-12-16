@@ -16,7 +16,7 @@ The suite type-checks the source, builds the extension and runs Playwright in a 
 
 Run `npm run test:firefox` after `npm ci`. Selenium Manager locates or downloads Firefox and geckodriver. Set `FIREFOX_BINARY` to the path of a particular Firefox executable to test another version. Firefox 153 is the minimum because it [supports adopted stylesheets in extension content scripts](https://bugzilla.mozilla.org/show_bug.cgi?id=1751346).
 
-The test installs `cardinal-firefox.zip` temporarily in a fresh headless profile. Set `FIREFOX_XPI` to a signed XPI path to run the same checks with a regular installation. The test drives Firefox's toolbar, context menu and permission prompt in this isolated profile. It uses a loopback article with a restrictive content policy, Firefox's test voice, simulated Mistral responses and the bundled MP3. The normal install-time GitHub release check may run. Later checks use a simulated release and a real browser alarm.
+The test installs `cardinal-firefox.zip` temporarily in a fresh headless profile. Set `FIREFOX_XPI` to a signed XPI path to run the same checks with a regular installation. The test drives Firefox's toolbar, context menu and permission prompt in this isolated profile. It uses a loopback article with a restrictive content policy, Firefox's test voice, simulated Mistral responses and the bundled MP3.
 
 Coverage includes saved settings, preview and article highlighting, click-to-seek, device playback, player cleanup, browser-specific updates, selection-only narration and cloud consent. Revoking website content access must block the next speech request.
 
@@ -24,15 +24,22 @@ Coverage includes saved settings, preview and article highlighting, click-to-see
 
 `npm run build` writes `extension/` and `cardinal.zip` for Chromium and `extension-firefox/` and `cardinal-firefox.zip` for Firefox. The version in `src/manifest.json` must match `package.json`. Keep the Firefox add-on ID unchanged across releases.
 
-1. Run both test suites, then run `npx web-ext lint --source-dir extension-firefox`.
+1. Run both test suites, then run `npx web-ext lint --self-hosted --source-dir extension-firefox`.
 2. Create a source ZIP with `src/`, `LICENSE`, `build.mjs`, `tsconfig.json`, `package.json`, `package-lock.json` and a README listing the build environment and the commands `npm ci` and `npm run build`. The output to compare is `extension-firefox/`.
 3. With the Mozilla developer credentials available as `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, run `npx web-ext sign --channel unlisted --source-dir extension-firefox --upload-source-code <source.zip>`.
-4. Test the returned XPI with `FIREFOX_XPI` set. Upload it as `cardinal-firefox-<version>.xpi` alongside `cardinal-<version>.zip` in the matching GitHub release. The update badge checks for these filenames.
+4. Run `npm run package:firefox -- <signed.xpi>` with Mozilla's returned file. This compares the XPI to the build and writes `cardinal-firefox-<version>.xpi` and `firefox-updates.json`. The update manifest includes the signed file's SHA-256 hash and a version-specific download link. Run the Firefox tests again with `FIREFOX_XPI` set to the signed file.
+5. Test the upgrade as described below. Upload both generated files alongside `cardinal-<version>.zip` to a draft GitHub release tagged `v<version>`. Publish it as the latest stable release only after all three assets are present. Every latest release must include `firefox-updates.json` because installed copies use the [same update URL](https://github.com/yunidev-uk/cardinal/releases/latest/download/firefox-updates.json).
+
+### Test a signed Firefox update
+
+Save the [signed 1.5.0 baseline](https://github.com/yunidev-uk/cardinal/releases/download/v1.5.0/cardinal-firefox-1.5.0.xpi) in the repository root. After packaging, run `node --test tests/firefox-update.mjs`. The test serves the generated manifest and signed XPI on loopback. After publishing, set `FIREFOX_LIVE_UPDATE=1` and rerun the test to check the public feed and download.
+
+The test points a disposable profile's fallback update address at the feed because 1.5.0 shipped without an update URL. It triggers Firefox's background update check, verifies the new version is active with its own update URL and checks saved preferences. Real 1.5.0 users need one manual upgrade.
 
 ## Coverage
 
 - **Branding** checks the full and short names, toolbar title, settings tab, wordmark, logo and decoded icon dimensions at six sizes. It also checks the favicon URL that Chromium reports for the settings tab.
-- **Updates** uses simulated GitHub responses and a real browser alarm. It checks the 24-hour limit across startup events and failed checks, numeric version ordering, ZIP availability and the release links in settings and the player. It also measures the square update badge at all six toolbar scales and checks that the regular bird returns when the update clears.
+- **Chromium updates** uses simulated GitHub responses and a real browser alarm. It checks the 24-hour limit across startup events and failed checks, numeric version ordering, ZIP availability and the release links in settings and the player. It also measures the square update badge at all six toolbar scales and checks that the regular bird returns when the update clears.
 - **Speed and pitch** measures a 440 Hz tone at 0.75× and 2.00× during streaming, cached playback and the Web Audio fallback. It also checks pitch, duration and stereo alignment at all six speeds, the checked menu item, keyboard controls, positioning and saved speeds.
 - **Settings** checks the default device voice, masked keys, whitespace validation, read-only provider verification, rejected keys, connection failures, stale responses, saved settings, editable preview text, reset behavior and the layout of custom voice ID fields at desktop and narrow widths.
 - **Playback** delays the final audio packet for each supported model and checks that playback and highlighting start before it arrives. A separate test starts a prefetched passage and clicks a later word while that passage is still streaming. It verifies that playback reaches the next word before the response finishes, with one request per passage. Tests also cover restrictive media policies, API errors, workspace voices and playback without an automatic switch to device speech.
