@@ -1024,6 +1024,69 @@ test('Mistral uses a separate key and decodes the same selection audio when medi
   await page.close()
 })
 
+test('a late ElevenLabs save replaces cached speech in an already focused article', async () => {
+  const first = 'OZ0L6eISlOejga3XjDFt', second = 'gOupLcAkjEnguROwi4oS'
+  await worker.evaluate(async ({first,audio}) => {
+    const state = globalThis as any
+    state.sentVoices = []
+    await chrome.storage.local.set({key:'mock',verifiedRevision:'voice-a',prefs:{
+      provider:'eleven',model:'eleven_v4_turbo',voice:first,revision:'voice-a'
+    }})
+    state.WebSocket = class {
+      onopen?:()=>void
+      onmessage?:(e:{data:string})=>void
+      constructor() { setTimeout(()=>this.onopen?.(),0) }
+      send(data:string) {
+        const {voices,inputs} = JSON.parse(data)
+        if (voices) state.sentVoices.push(voices[0])
+        if (!inputs) return
+        state.sentVoices.push(inputs[0].voice_id)
+        const characters = Array.from(inputs[0].text)
+        const times = characters.map((_,i)=>2*i/characters.length)
+        this.onmessage?.({data:JSON.stringify({audio,is_final:true,alignment:{
+          characters,character_start_times_seconds:times,character_end_times_seconds:times.map(t=>t+.01)
+        }})})
+      }
+      close() {}
+    }
+  },{first,audio:(await readFile('tests/stream.mp3')).toString('base64')})
+  const sent = () => worker.evaluate(()=>(globalThis as any).sentVoices)
+  const options = await context.newPage()
+  await options.goto(app+'settings.html')
+  const page = await context.newPage()
+  await page.route('https://article.test/**',r=>r.fulfill({ contentType:'text/html',body:fixture }))
+  await page.goto('https://article.test/voice')
+  await inject(page)
+  await expect.poll(()=>locate(page,'Play').then(()=>true,()=>false)).toBe(true)
+  await click(page,'Play')
+  await expect.poll(()=>locate(page,'Pause').then(()=>true,()=>false)).toBe(true)
+  await click(page,'Pause')
+  expect(await sent()).toEqual([first,first])
+  const word = () => page.evaluate(() => Array.from(CSS.highlights.values())
+    .flatMap(mark => Array.from(mark,range => range.toString())).join(''))
+  await page.locator('em').click()
+  await expect.poll(word).toBe('sentence')
+
+  // Return to the article while Save is still verifying the key.
+  await options.route('https://api.elevenlabs.io/v2/voices?page_size=1', async route => {
+    await page.bringToFront()
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await page.waitForTimeout(100)
+    await route.fulfill({json:{voices:[]}})
+  })
+  await options.bringToFront()
+  await options.locator('#voice').selectOption(second)
+  await options.locator('#save').click()
+  await expect(options.locator('#status')).toHaveText('Changes saved')
+  expect(await word()).toBe('sentence')
+  expect(await sent()).toEqual([first,first])
+  await click(page,'Play')
+  await expect.poll(sent).toEqual([first,first,second,second])
+  await click(page,'Close player')
+  await page.close()
+  await options.close()
+})
+
 test('word navigation, focus preferences, and the selection-only menu action', async () => {
   const page = await context.newPage()
   await page.route('https://article.test/**', route=>route.fulfill({ contentType:'text/html', body:fixture }))

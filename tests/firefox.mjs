@@ -89,8 +89,8 @@ test('Firefox release package', { timeout: 120000 }, async t => {
   }
   const highlighted = () => run(() => Array.from(CSS.highlights.values(), h => Array.from(h, r => r.toString())).flat())
   // Ask the extension world for bounds, then use a trusted WebDriver click.
-  async function control(selector) {
-    return inSettings(async (url, selector) => {
+  async function control(selector, execute = inSettings) {
+    return execute(async (url, selector) => {
       const tab = (await browser.tabs.query({})).find(t => t.url === url)
       const [result] = await browser.scripting.executeScript({
         target: { tabId: tab.id }, args: [selector],
@@ -122,9 +122,10 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     await wait(() => run(() => !document.querySelector('html > div') && !CSS.highlights.size && !document.adoptedStyleSheets.length), 'Clean up player')
   })
 
-  await t.test('cloud consent, selected text, audio and revocation', async () => {
+  const mp3 = (await readFile('tests/stream.mp3')).toString('base64')
+  const voices = () => inSettings(async () => (await browser.runtime.getBackgroundPage()).voices)
+  await t.test('cloud consent, selected text and audio', async () => {
     await driver.switchTo().window(settings)
-    const mp3 = (await readFile('tests/stream.mp3')).toString('base64')
     await run(async audio => {
       window.checks = []
       window.fetch = async url => {
@@ -164,14 +165,62 @@ test('Firefox release package', { timeout: 120000 }, async t => {
       return true
     }), 'Narrate selection menu')
     await wait(async () => (await highlighted()).length > 0, 'Highlight selected speech')
-    const passages = () => inSettings(async () => (await browser.runtime.getBackgroundPage()).passages)
-    assert.deepEqual(await passages(), [selection])
+    assert.deepEqual(await inSettings(async () => (await browser.runtime.getBackgroundPage()).passages), [selection])
     await click('#close')
+  })
+
+  await t.test('saving a different ElevenLabs voice invalidates an unfocused player', async () => {
+    await driver.switchTo().window(settings)
+    await run(async audio => {
+      window.fetch = async () => Response.json({voices: []})
+      const bg = await browser.runtime.getBackgroundPage()
+      bg.voices = []
+      bg.fetch = async (url, options) => {
+        if (!url.startsWith('https://api.elevenlabs.io/v1/text-to-dialogue/')) throw new Error('Unexpected request')
+        const [input] = JSON.parse(options.body).inputs
+        bg.voices.push(input.voice_id)
+        const characters = Array.from(input.text)
+        const times = characters.map((_,i) => 2*i/characters.length)
+        return new bg.Response(JSON.stringify({ audio_base64: audio, alignment: {
+          characters, character_start_times_seconds: times, character_end_times_seconds: times.map(t => t+.01)
+        }}))
+      }
+    }, mp3)
+    await find('#eleven input').click()
+    await find('#key').sendKeys('test-eleven')
+    await find('#model option[value="eleven_v4"]').click()
+    const saveVoice = async n => {
+      await find('#voice option:nth-child(' + n + ')').click()
+      const voice = await find('#voice').getAttribute('value')
+      await find('#save').click()
+      await wait(async () => await find('#status').getText() === 'Changes saved', 'Save ElevenLabs voice')
+      assert.equal(await run(async () => (await browser.storage.local.get('prefs')).prefs.voice), voice)
+      return voice
+    }
+    const first = await saveVoice(1)
+    await driver.switchTo().window(article)
+    await toggle()
+    await wait(() => run(() => !!document.querySelector('html > div')), 'Show player')
+    await click('#play')
+    await wait(async () => (await control('#play')).title === 'Replay', 'Finish cached audio')
+    await driver.switchTo().window(settings)
+    const second = await saveVoice(2)
+    assert.notEqual(first, second)
+    await wait(async () => (await control('#play', run)).title === 'Play', 'Reset the player before returning to the article')
+    await driver.switchTo().window(article)
+    await click('#play')
+    await wait(async () => (await highlighted()).length > 0, 'Play with the saved voice')
+    assert.deepEqual(await voices(), [first, second])
+    await click('#close')
+  })
+
+  await t.test('revocation blocks the next speech request', async () => {
+    const previous = await voices()
     await inSettings(() => browser.permissions.remove({data_collection: ['websiteContent']}))
     await toggle()
     await wait(() => run(() => !!document.querySelector('html > div')), 'Reopen player')
     await click('#play')
     await wait(async () => (await control('#error')).text.includes('Allow data sharing'), 'Block cloud speech after revocation')
-    assert.deepEqual(await passages(), [selection])
+    assert.deepEqual(await voices(), previous)
   })
 })

@@ -11,6 +11,18 @@ const narrateMenuId = 'lamplight-narrate'
 const storageReady = FIREFOX ? Promise.resolve()
   : chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 if (!FIREFOX) watchForUpdates(storageReady)
+
+// Save may finish after the reader has regained focus. Notify granted tabs
+// without forwarding storage changes (which can include API keys).
+chrome.storage.local.onChanged.addListener(async changes => {
+  if (!changes.prefs) return
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.id === undefined || !tab.url) continue
+    // The player may already be closed or the tab navigated away.
+    void chrome.tabs.sendMessage(tab.id, { type: 'preferencesChanged' }, { frameId: 0 }).catch(() => {})
+  }
+})
+
 chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   chrome.contextMenus.create({
     id: narrateMenuId, title: 'Narrate selection', contexts: ['selection'],

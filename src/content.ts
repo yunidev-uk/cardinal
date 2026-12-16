@@ -25,6 +25,7 @@ async function open(narrate?: string) {
   CSS.highlights.set(name, mark)
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
   let closed = false
+  let refreshId = 0
   let current = -1
   let lastScroll = 0
 
@@ -85,17 +86,25 @@ async function open(narrate?: string) {
     player.error(article.words.length ? '' : 'No article found. Select text and reopen Cardinal.')
   }
   async function refresh() {
+    const id = ++refreshId
     const next = await request<Setup>({ type: 'setup' })
-    if (closed) return
+    if (closed || id !== refreshId) return
     const changedVoice = setup.prefs.revision !== next.prefs.revision || setup.prefs.provider !== next.prefs.provider
     setup = next
     player.setRelease(next.releaseTag)
     if (changedVoice) {
+      const word = current
       configure()
+      // Discard the old recording and keep the reader's place. Wait for
+      // Play before generating any speech with the new voice.
+      if (word >= 0) playback.seekWord(word)
     } else {
       sheet.replaceSync('::highlight(' + name + ') {background-color:' + colors[setup.prefs.color] + '; color:#181824;}')
       paint(current)
     }
+  }
+  function preferencesChanged(message: { type?: string }, sender: chrome.runtime.MessageSender) {
+    if (sender.id === chrome.runtime.id && message.type === 'preferencesChanged') void refresh()
   }
   function close() {
     closed = true
@@ -104,6 +113,7 @@ async function open(narrate?: string) {
     player.remove()
     CSS.highlights.delete(name)
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet)
+    chrome.runtime.onMessage.removeListener(preferencesChanged)
     window.removeEventListener('focus', refresh)
     window.removeEventListener('pagehide', close)
     delete scope.closeCardinal
@@ -111,6 +121,7 @@ async function open(narrate?: string) {
   configure()
   const unlisten = listenToReading(document, () => article, () => playback, () => setup.prefs.autoPause)
   scope.closeCardinal = close
+  chrome.runtime.onMessage.addListener(preferencesChanged)
   window.addEventListener('focus', refresh)
   window.addEventListener('pagehide', close)
   if (narrate) toggle()
