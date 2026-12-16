@@ -8,10 +8,7 @@ Open the [latest release](https://github.com/yunidev-uk/cardinal/releases/latest
 
 ### Firefox for desktop (153 or later)
 
-1. Download `cardinal-firefox-<version>.xpi`. If Firefox offers to install it, click **Add**.
-2. If the file was saved, open `about:addons`, click the gear, choose **Install Add-on From File…** and select the XPI.
-
-**Already on 1.5.0?** Install the latest XPI once over your existing copy to keep your settings, then refresh open article tabs. Starting with 1.5.1, Firefox installs future updates automatically when add-on updates are enabled. You can check for updates from the gear menu in `about:addons`.
+Open `cardinal-firefox-<version>.xpi` in Firefox and click **Add**. Firefox updates Cardinal automatically.
 
 ### Chrome and Brave
 
