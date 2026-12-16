@@ -1,5 +1,5 @@
 import type { Controls } from './preferences'
-import { fadeSeconds, smoothGain } from './media'
+import { fadeLead, fadeSeconds, smoothGain } from './media'
 
 // Waveform similarity overlap-add (WSOLA). Move the source window faster
 // or slower, but copy each short section at its original sample rate.
@@ -81,7 +81,7 @@ function fadeStart(buffer: AudioBuffer, offset: number) {
 // AudioBufferSourceNode.playbackRate resamples the waveform. Instead, play
 // the stretched buffer at 1x and report time in the original recording.
 export function playBuffer(context: BaseAudioContext, original: AudioBuffer, offset: number,
-  controls: Controls, ended: () => void) {
+  controls: Controls, ended: () => void, startAt = 0) {
   const volume = context.createGain()
   volume.gain.value = controls.volume
   volume.connect(context.destination)
@@ -89,24 +89,23 @@ export function playBuffer(context: BaseAudioContext, original: AudioBuffer, off
   let previousRate = controls.rate
 
   function time() {
-    const elapsed = context.currentTime - at
+    const elapsed = Math.max(context.currentTime, startAt) - at
     // Until the scheduled crossfade, progress still follows the old source.
     return Math.min(original.duration, offset + elapsed * (elapsed < 0 ? previousRate : rate))
   }
-  function stop(now: number) {
+  function stop(when: number) {
     source.onended = null
     // Cancel a pending end fade while preserving an in-progress fade-in.
     // Firefox doesn't implement AudioParam.cancelAndHoldAtTime.
-    fade.gain.cancelScheduledValues(now)
-    smoothGain(fade.gain, 0, now)
-    source.stop(now + fadeSeconds)
+    fade.gain.cancelScheduledValues(when)
+    smoothGain(fade.gain, 0, when)
+    source.stop(when + fadeSeconds)
+    return when
   }
   function start(nextRate: number) {
     const buffer = stretchSpeech(original, nextRate)
-    // Firefox can already be rendering the next block when the main thread
-    // sees currentTime. Schedule both sides of a speed change ahead of it.
     const now = context.currentTime
-    const when = source ? now + .02 : now
+    const when = source ? now + fadeLead : Math.max(now, startAt)
     const nextFade = context.createGain()
     if (source) {
       // Capture the position after rendering, while the old audio still plays.
@@ -137,6 +136,6 @@ export function playBuffer(context: BaseAudioContext, original: AudioBuffer, off
       smoothGain(volume.gain, next.volume, context.currentTime)
       if (next.rate !== rate) start(next.rate)
     },
-    stop: () => stop(context.currentTime)
+    stop: () => stop(context.currentTime + fadeLead)
   }
 }

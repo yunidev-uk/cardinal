@@ -28,6 +28,8 @@ export class Playback {
   private audio?: HTMLAudioElement
   private output?: ReturnType<typeof mediaOutput>
   private context?: AudioContext
+  // A fast seek can finish decoding before the outgoing audio starts fading.
+  private fadeAt = 0
   private closeTimer?: number
   private stream?: ReturnType<typeof mp3Stream>
   private lifetime = new AbortController()
@@ -76,7 +78,7 @@ export class Playback {
     this.stream = undefined
     if (this.audio) {
       this.audio.onended = this.audio.onerror = this.audio.onloadedmetadata = this.audio.ondurationchange = null
-      this.output?.stop()
+      this.fadeAt = this.output?.stop() ?? this.fadeAt
       this.output = undefined
       this.audio = undefined
     }
@@ -86,7 +88,7 @@ export class Playback {
     this.version++
     this.loading = this.playing = false
     this.detachAudio()
-    this.decoded?.stop()
+    if (this.decoded) this.fadeAt = this.decoded.stop()
     this.decoded = undefined
     // Keep the output device open across adjacent passages and seeks.
     if (this.context) {
@@ -95,6 +97,7 @@ export class Playback {
         if (this.playing) return
         void this.context?.close()
         this.context = undefined
+        this.fadeAt = 0
       }, 50)
     }
     if (this.utterance) {
@@ -298,7 +301,7 @@ export class Playback {
     const audio = this.audio = new Audio()
     const context = this.context ??= new AudioContext()
     if (context.state === 'suspended') void context.resume()
-    this.output = mediaOutput(context, audio)
+    this.output = mediaOutput(context, audio, this.fadeAt)
     this.output.setControls(this.controls)
     return audio
   }
@@ -378,7 +381,10 @@ export class Playback {
       const offset = this.cue === undefined ? clamp(this.seconds / this.part.duration) * buffer.duration : sound.times[this.cue]
       this.part.duration = buffer.duration
       this.measured.add(this.partIndex)
-      const decoded = this.decoded = playBuffer(context, buffer, offset, this.controls, () => this.next())
+      const decoded = this.decoded = playBuffer(context, buffer, offset, this.controls, () => {
+        this.decoded = undefined
+        this.next()
+      }, this.fadeAt)
       this.track(sound.times, decoded.time)
     } catch {
       if (id === this.version) this.fail(new Error('Could not decode audio. Try another voice.'))

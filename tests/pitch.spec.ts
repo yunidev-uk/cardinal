@@ -238,6 +238,51 @@ test('a late start in the middle of a passage still fades from the first sample'
   }
 })
 
+test('pause and seek fade a tone even when the audio thread is four blocks ahead', async ({page}) => {
+  await page.addScriptTag({content:script})
+  const results = await page.evaluate(async rates => {
+    const sampleRate = 48000
+    const results = []
+    for (const rate of rates) for (const seek of [false,true]) {
+      const context = new OfflineAudioContext(1,9600,sampleRate)
+      const tone = () => {
+        const buffer = context.createBuffer(1,sampleRate,sampleRate)
+        const samples = buffer.getChannelData(0)
+        for (let i=0;i<samples.length;i++) samples[i] = Math.cos(2*Math.PI*125*i/sampleRate)
+        return buffer
+      }
+      const controls = {rate,volume:1}
+      const player = window.reader.playBuffer(context,tone(),0,controls,()=>{})
+      const cut = context.suspend(4608/sampleRate)
+      const done = context.startRendering()
+      await cut
+      // Firefox can report a time 512 frames behind the next block to render.
+      // An immediate 8 ms fade would already be over at this tone's peak.
+      Object.defineProperty(context,'currentTime',{value:(4608-512)/sampleRate})
+      const when = player.stop()
+      const next = seek && window.reader.playBuffer(context,tone(),.16,controls,()=>{},when)
+      const position = next && next.time()
+      await context.resume()
+      const samples = (await done).getChannelData(0)
+      const peak = samples.reduce((m,x)=>Math.max(m,Math.abs(x)),0)
+      const jump = samples.reduce((m,x,i)=>Math.max(m,Math.abs(x-(samples[i-1]??0))),0)
+      const after = samples.slice(6100).reduce((m,x)=>Math.max(m,Math.abs(x)),0)
+      results.push({rate,seek,position,peak,jump,after})
+    }
+    return results
+  },speeds)
+  for (const {rate,seek,position,peak,jump,after} of results) {
+    const label = (seek ? 'seek' : 'pause') + ' at ' + rate
+    expect(peak,label).toBeGreaterThan(.99)
+    expect(peak,label).toBeLessThan(1.01)
+    expect(jump,label).toBeLessThan(.035)
+    if (seek) {
+      expect(position,label).toBeCloseTo(.16,6)
+      expect(after,label).toBeGreaterThan(.99)
+    } else expect(after,label).toBe(0)
+  }
+})
+
 test('decoded speech fades at mute, stop, speed changes and the end of a passage', async ({page}) => {
   await page.addScriptTag({content:script})
   const steps = await page.evaluate(async () => {

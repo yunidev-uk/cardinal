@@ -3,11 +3,16 @@ import type { Controls } from './preferences'
 // Six time constants bring a gain change to within 0.25% of its target.
 // Audio-clock automation also works when a background tab throttles timers.
 export const fadeSeconds = .008
+
+// Firefox's audio thread can be several render blocks ahead of currentTime.
+// Give it time to receive the fade before it renders the cut.
+export const fadeLead = .020
+
 export function smoothGain(gain: AudioParam, value: number, at: number) {
   gain.setTargetAtTime(value, at, fadeSeconds / 6)
 }
 
-export function mediaOutput(context: AudioContext, audio: HTMLAudioElement) {
+export function mediaOutput(context: AudioContext, audio: HTMLAudioElement, startAt = 0) {
   const source = context.createMediaElementSource(audio)
   const output = context.createGain()
   output.gain.value = 0
@@ -17,10 +22,9 @@ export function mediaOutput(context: AudioContext, audio: HTMLAudioElement) {
   let volume = 0
   let fadeInAt = 0
   let rateTimer: number | undefined
-  function fadeOut() {
-    const now = context.currentTime
-    output.gain.cancelScheduledValues(now)
-    smoothGain(output.gain, 0, now)
+  function fadeOut(when = context.currentTime) {
+    output.gain.cancelScheduledValues(when)
+    smoothGain(output.gain, 0, when)
   }
   // Fade at the end of the available audio, not at every packet. More
   // buffered data moves the fade forward before it can affect the signal.
@@ -40,7 +44,7 @@ export function mediaOutput(context: AudioContext, audio: HTMLAudioElement) {
   audio.onplaying = () => {
     started = true
     // On a seek or rebuffer, "playing" can precede the first nonzero sample.
-    fadeInAt = context.currentTime + (audio.currentTime > 0 ? .012 : 0)
+    fadeInAt = Math.max(startAt, context.currentTime + (audio.currentTime > 0 ? .012 : 0))
     schedule()
   }
   audio.onwaiting = () => {
@@ -79,10 +83,15 @@ export function mediaOutput(context: AudioContext, audio: HTMLAudioElement) {
         audio.removeAttribute('src')
         audio.load()
       }
-      if (!started || audio.ended || audio.error) return detach()
-      fadeOut()
+      if (!started || audio.ended || audio.error) {
+        detach()
+        return
+      }
+      const when = context.currentTime + fadeLead
+      fadeOut(when)
       // Allow the audio thread to fade to silence before detaching the element.
-      window.setTimeout(detach, 20)
+      window.setTimeout(detach, fadeLead * 1000 + 20)
+      return when
     }
   }
 }

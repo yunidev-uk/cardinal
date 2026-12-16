@@ -171,7 +171,7 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     await click('#close')
   })
 
-  await t.test('saving a different ElevenLabs voice invalidates an unfocused player', async () => {
+  await t.test('an unfocused player picks up a new ElevenLabs voice and fades on seek and pause', async () => {
     await driver.switchTo().window(settings)
     await run(async audio => {
       window.fetch = async () => Response.json({voices: []})
@@ -212,11 +212,11 @@ test('Firefox release package', { timeout: 120000 }, async t => {
     await driver.switchTo().window(article)
     // Measure the signal inside the extension before the test profile mutes
     // the speakers. A moving highlight alone can't detect silent playback.
-    const signal = () => inSettings(async url => {
+    const signal = index => inSettings(async (url, index) => {
       const tab = (await browser.tabs.query({})).find(t => t.url === url)
       const [result] = await browser.scripting.executeScript({
-        target: {tabId: tab.id},
-        func: () => {
+        target: {tabId: tab.id}, args: [index],
+        func: index => {
           if (!globalThis.probes) {
             globalThis.probes = []
             const connect = AudioNode.prototype.connect
@@ -231,25 +231,43 @@ test('Firefox release package', { timeout: 120000 }, async t => {
               return connect.call(this, target, ...args)
             }
           }
-          const probe = globalThis.probes.at(-1)
+          const probe = globalThis.probes[index]
           if (!probe) return null
           const samples = new Float32Array(probe.fftSize)
           probe.getFloatTimeDomainData(samples)
           const peak = samples.reduce((m,x) => Math.max(m, Math.abs(x)), 0)
           if (peak < .0008) return null
-          const step = samples.reduce((m,x,i) => Math.max(m, Math.abs(x - (samples[i-1] ?? 0))), 0)
-          return {jump: step / peak}
+          const step = samples.reduce((m,x,i) => i ? Math.max(m, Math.abs(x - samples[i-1])) : m, 0)
+          return {jump: step / peak, silent: samples.slice(-128).every(x => Math.abs(x) < .001 * peak)}
         }
       })
       return result.result
-    }, url)
-    assert.equal(await signal(), null)
+    }, url, index)
+    assert.equal(await signal(0), null)
     // Select a time before pressing Play, while the new voice has no cached audio.
     await click('#seek')
     await click('#play')
     await wait(async () => (await highlighted()).length > 0, 'Play with the saved voice')
-    const output = await wait(signal, 'The article player should output the test tone')
+    const output = await wait(() => signal(0), 'The article player should output the test tone')
     assert.ok(output.jump < .15, 'Unexpected sample jump after seeking: ' + output.jump)
+    // Measure the outgoing tone as well. A clean fade-in on the replacement
+    // can otherwise hide a hard cut on the previous playback.
+    async function checkFade(index, action) {
+      const tail = await wait(async () => {
+        const signalAtStop = await signal(index)
+        return signalAtStop?.silent && signalAtStop
+      }, 'Reach silence on ' + action)
+      assert.ok(tail.jump < .15, 'Unexpected sample jump on ' + action + ': ' + tail.jump)
+    }
+    await click('#seek')
+    await checkFade(0, 'seek')
+    await wait(() => signal(1), 'Play the replacement tone')
+    await click('#play')
+    await checkFade(1, 'pause')
+    assert.equal((await control('#play')).title, 'Play')
+    await click('#play')
+    const resumed = await wait(() => signal(2), 'Resume the cached tone')
+    assert.ok(resumed.jump < .15, 'Unexpected sample jump on resume: ' + resumed.jump)
     assert.deepEqual(await voices(), [first, second])
     await click('#close')
   })
