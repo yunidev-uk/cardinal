@@ -212,8 +212,13 @@ export class Playback {
       } else {
         const ready = this.prepare(this.partIndex)
         const pending = this.pending.get(this.partIndex)
-        if (pending) this.listenToStream(pending, ready, id)
-        const sound = await ready
+        let sound: Sound | undefined
+        if (pending) this.listenToStream(pending, id, () => {
+          // A late stream failure needs the finished recording. For an
+          // earlier failure, the await below already starts it exactly once.
+          if (sound) this.playSound(sound, id)
+        })
+        sound = await ready
         if (id !== this.version) return
         if (this.stream) this.stream.end()
         else this.playSound(sound, id)
@@ -228,7 +233,7 @@ export class Playback {
 
   // Attach to a new request or a prefetch already in progress. Each listener
   // replays the available bytes once, then follows the same request live.
-  private listenToStream(pending: PendingSound, ready: Promise<Sound>, id: number) {
+  private listenToStream(pending: PendingSound, id: number, onFallback: () => void) {
     if (typeof MediaSource === 'undefined' || !MediaSource.isTypeSupported('audio/mpeg')) return
     const cue = this.cue
     // Slider offsets need the final duration. Only ElevenLabs sends exact
@@ -242,10 +247,7 @@ export class Playback {
       this.detachAudio()
       this.loading = true
       this.report()
-      // A site can block MediaSource even after the response completes.
-      void ready.then(sound => {
-        if (id === this.version && !this.audio && !this.decoded) this.playSound(sound, id)
-      }, () => {})
+      onFallback()
     }
     pending.notify = () => {
       if (id !== this.version || !audio.length) return
@@ -315,6 +317,14 @@ export class Playback {
   }
 
   private playSound(sound: Sound, id: number) {
+    // At a seek position the very first sample may be loud. The media
+    // element's "playing" event can precede that sample by an entire fade.
+    // Decode the completed passage so the ramp starts at the exact sample.
+    const position = this.cue === undefined ? this.seconds : sound.times[this.cue]
+    if (position > 0) {
+      void this.playDecoded(sound, id)
+      return
+    }
     const part = this.part
     const audio = this.createAudio()
     audio.onended = () => this.next()
@@ -325,12 +335,11 @@ export class Playback {
     }
     audio.onloadedmetadata = () => {
       if (id !== this.version) return
-      const ratio = clamp(this.seconds / part.duration)
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         part.duration = audio.duration
         this.measured.add(this.partIndex)
       }
-      audio.currentTime = this.seconds = this.cue === undefined ? ratio * part.duration : sound.times[this.cue]
+      this.seconds = 0
       audio.play().then(() => {
         if (id !== this.version) return
         this.track(sound.times, () => audio.currentTime)
@@ -359,8 +368,7 @@ export class Playback {
     this.timer = window.setInterval(tick, 35)
   }
 
-  // Some pages prohibit blob media elements. Decode this same response in
-  // memory instead, without changing the site's policy or re-requesting speech.
+  // Seeks and pages that block blob media both use the same cached response.
   private async playDecoded(sound: Sound, id: number) {
     const context = this.context ??= new AudioContext()
     try {

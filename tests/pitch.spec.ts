@@ -164,17 +164,91 @@ test('a stream running dry and the next passage both fade without clicks', async
   expect(result.jump).toBeLessThan(.15)
 })
 
+test('a blocked stream starts one recording at the selected word and reuses it on seek', async ({page}) => {
+  await page.setContent(`<meta http-equiv="Content-Security-Policy" content="media-src 'none'">`)
+  await page.addScriptTag({content:script})
+  const result = await page.evaluate(async audio => {
+    const {reader} = window
+    const offsets: number[] = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function(when,offset) {
+      offsets.push(offset ?? 0)
+      start.call(this,when,offset)
+    }
+    let calls = 0, progress!:Progress, error = ''
+    const wait = (ms:number) => new Promise(resolve=>setTimeout(resolve,ms))
+    const playback = new reader.Playback(reader.selectionText('One two three.'),
+      {...reader.defaults,provider:'eleven'}, {rate:1,volume:1}, async (input,emit)=>{
+        calls++
+        const characters = Array.from(input), times = characters.map((_,i)=>i/10)
+        emit({audio_base64:audio,alignment:{
+          characters,character_start_times_seconds:times,character_end_times_seconds:times.map(t=>t+.01)
+        }})
+        // The site's media policy rejects the live stream before it finishes.
+        await wait(100)
+      },p=>{progress=p},()=>{},m=>{error=m})
+    playback.seekWord(2)
+    playback.toggle()
+    while (progress.loading) await wait(10)
+    await wait(50)
+    playback.pause()
+    playback.seek(.25)
+    playback.toggle()
+    while (progress.loading) await wait(10)
+    playback.destroy()
+    return {offsets,calls,error,duration:progress.duration}
+  },mp3)
+  expect(result.error).toBe('')
+  expect(result.calls).toBe(1)
+  expect(result.offsets).toHaveLength(2)
+  expect(result.offsets[0]).toBeCloseTo(.8,4)
+  expect(result.offsets[1]).toBeCloseTo(result.duration*.25,4)
+})
+
+test('a late start in the middle of a passage still fades from the first sample', async ({page}) => {
+  await page.addScriptTag({content:script})
+  const starts = await page.evaluate(rates => {
+    const sampleRate = 48000
+    return Promise.all(rates.map(async rate => {
+      const context = new OfflineAudioContext(2,4800,sampleRate)
+      const input = context.createBuffer(2,24000,sampleRate)
+      input.getChannelData(0).fill(1)
+      input.getChannelData(1).fill(-1)
+      // Simulate samples arriving after the 8 ms gain automation would have
+      // finished. A constant signal makes any initial jump easy to measure.
+      const createSource = context.createBufferSource.bind(context)
+      context.createBufferSource = () => {
+        const source = createSource()
+        const start = source.start.bind(source)
+        source.start = (when=0,offset) => start(when+.02,offset)
+        return source
+      }
+      window.reader.playBuffer(context,input,.21357,{rate,volume:1},()=>{})
+      const output = await context.startRendering()
+      const left = output.getChannelData(0), right = output.getChannelData(1)
+      const step = left.reduce((m,x,i)=>Math.max(m,Math.abs(x-(left[i-1]??0))),0)
+      return {rate,step,first:left[960],full:left[1440],aligned:left.every((v,i)=>v===-right[i])}
+    }))
+  },speeds)
+  for (const {rate,step,first,full,aligned} of starts) {
+    expect(first).toBeCloseTo(0,4)
+    expect(step,'rate ' + rate).toBeLessThan(.01)
+    expect(full).toBeCloseTo(1,4)
+    expect(aligned).toBe(true)
+  }
+})
+
 test('decoded speech fades at mute, stop, speed changes and the end of a passage', async ({page}) => {
   await page.addScriptTag({content:script})
   const steps = await page.evaluate(async () => {
     const sampleRate = 48000
     // Cut a 125 Hz tone at its peak. A hard cut jumps by 1.0 in one
     // sample, while the largest step in the original tone is under 0.017.
-    const input = new AudioBuffer({sampleRate, length:9600, numberOfChannels:1})
-    const samples = input.getChannelData(0)
-    for (let i=0;i<samples.length;i++) samples[i] = Math.cos(2*Math.PI*125*i/sampleRate)
     const jumps = []
     for (const action of ['mute','stop','speed','end']) {
+      const input = new AudioBuffer({sampleRate, length:9600, numberOfChannels:1})
+      const samples = input.getChannelData(0)
+      for (let i=0;i<samples.length;i++) samples[i] = Math.cos(2*Math.PI*125*i/sampleRate)
       const context = new OfflineAudioContext(1,12000,sampleRate)
       const player = window.reader.playBuffer(context,input,0,{rate:1,volume:1},()=>{})
       const pause = context.suspend(4608/sampleRate)

@@ -223,25 +223,33 @@ test('Firefox release package', { timeout: 120000 }, async t => {
             AudioNode.prototype.connect = function(target, ...args) {
               if (target === this.context.destination) {
                 const analyser = this.context.createAnalyser()
+                // Include the onset even if the driver samples a few blocks late.
+                analyser.fftSize = 32768
                 globalThis.probes.push(analyser)
                 connect.call(this, analyser)
               }
               return connect.call(this, target, ...args)
             }
           }
-          return globalThis.probes.some(probe => {
-            const samples = new Float32Array(probe.fftSize)
-            probe.getFloatTimeDomainData(samples)
-            return samples.some(value => Math.abs(value) > .0001)
-          })
+          const probe = globalThis.probes.at(-1)
+          if (!probe) return null
+          const samples = new Float32Array(probe.fftSize)
+          probe.getFloatTimeDomainData(samples)
+          const peak = samples.reduce((m,x) => Math.max(m, Math.abs(x)), 0)
+          if (peak < .0008) return null
+          const step = samples.reduce((m,x,i) => Math.max(m, Math.abs(x - (samples[i-1] ?? 0))), 0)
+          return {jump: step / peak}
         }
       })
       return result.result
     }, url)
-    assert.equal(await signal(), false)
+    assert.equal(await signal(), null)
+    // Select a time before pressing Play, while the new voice has no cached audio.
+    await click('#seek')
     await click('#play')
     await wait(async () => (await highlighted()).length > 0, 'Play with the saved voice')
-    await wait(signal, 'The article player should output the test tone')
+    const output = await wait(signal, 'The article player should output the test tone')
+    assert.ok(output.jump < .15, 'Unexpected sample jump after seeking: ' + output.jump)
     assert.deepEqual(await voices(), [first, second])
     await click('#close')
   })

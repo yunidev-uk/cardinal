@@ -64,6 +64,20 @@ export function stretchSpeech(input: AudioBuffer, rate: number) {
   return output
 }
 
+// This buffer belongs to a single playback. Only the compressed recording is
+// cached. Window the samples themselves so a late audio thread cannot skip
+// the start ramp, even when a seek lands at the peak of a waveform.
+function fadeStart(buffer: AudioBuffer, offset: number) {
+  const first = Math.floor(offset * buffer.sampleRate)
+  const count = Math.min(buffer.length - first, Math.round(fadeSeconds * buffer.sampleRate))
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const samples = buffer.getChannelData(channel)
+    for (let i = 0; i < count; i++) {
+      samples[first + i] *= .5 - .5 * Math.cos(Math.PI * i / count)
+    }
+  }
+}
+
 // AudioBufferSourceNode.playbackRate resamples the waveform. Instead, play
 // the stretched buffer at 1x and report time in the original recording.
 export function playBuffer(context: BaseAudioContext, original: AudioBuffer, offset: number,
@@ -93,20 +107,24 @@ export function playBuffer(context: BaseAudioContext, original: AudioBuffer, off
     // sees currentTime. Schedule both sides of a speed change ahead of it.
     const now = context.currentTime
     const when = source ? now + .02 : now
+    const nextFade = context.createGain()
     if (source) {
       // Capture the position after rendering, while the old audio still plays.
       previousRate = rate
       offset = Math.min(original.duration, offset + (when - at) * rate)
       stop(when)
+      nextFade.gain.value = 0
+      smoothGain(nextFade.gain, 1, when)
+    } else {
+      // Firefox can take its snapshot as soon as source.buffer is assigned.
+      fadeStart(buffer, offset / nextRate)
     }
     at = when
     rate = nextRate
     source = context.createBufferSource()
     source.buffer = buffer
-    fade = context.createGain()
+    fade = nextFade
     const remaining = Math.max(0, buffer.duration - offset / rate)
-    fade.gain.value = 0
-    smoothGain(fade.gain, 1, when)
     smoothGain(fade.gain, 0, when + Math.max(remaining / 2, remaining - fadeSeconds))
     source.connect(fade).connect(volume)
     source.onended = ended
